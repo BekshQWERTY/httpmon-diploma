@@ -63,11 +63,12 @@ def _insert_one_by_one(session: Session, batch: list[dict[str, Any]]) -> int:
 
 def _load_state(session: Session, path: str) -> FileState | None:
     row = session.get(IngestState, path)
-    return FileState(row.inode, row.offset) if row else None
+    return FileState(row.inode, row.offset, row.head or "") if row else None
 
 
 def _save_state(session: Session, path: str, state: FileState) -> None:
-    session.merge(IngestState(path=path, inode=state.inode, offset=state.offset, updated_at=datetime.now(timezone.utc)))
+    session.merge(IngestState(path=path, inode=state.inode, offset=state.offset, head=state.head or None,
+                              updated_at=datetime.now(timezone.utc)))
 
 
 def ingest_new_lines(session: Session, path: str, sensor: str) -> tuple[int, int]:

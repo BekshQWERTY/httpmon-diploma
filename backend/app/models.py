@@ -52,6 +52,7 @@ class IngestState(Base):
     path: Mapped[str] = mapped_column(String(512), primary_key=True)
     inode: Mapped[int] = mapped_column(BigInteger)
     offset: Mapped[int] = mapped_column(BigInteger)
+    head: Mapped[str | None] = mapped_column(String(64))  # отпечаток первой строки — узнать подменённый файл
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

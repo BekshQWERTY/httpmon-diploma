@@ -49,3 +49,4 @@ def init_db(bind: Engine = engine) -> None:
         # Миграции для баз, созданных предыдущими версиями (create_all не меняет существующие таблицы)
         if conn.dialect.name == "postgresql":
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0"))
+            conn.execute(text("ALTER TABLE ingest_state ADD COLUMN IF NOT EXISTS head VARCHAR(64)"))

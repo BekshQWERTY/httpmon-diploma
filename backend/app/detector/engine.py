@@ -13,6 +13,7 @@
 трафик и записи pcap, загруженные задним числом.
 """
 import ipaddress
+import logging
 import math
 from collections import Counter, defaultdict
 from copy import deepcopy
@@ -21,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import delete, func, literal_column, select, text
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 
 from .. import config
@@ -29,6 +31,7 @@ from .rules import RULES, SEVERITIES, SEVERITY_RANK, RuleConfig, load_rules
 from .signatures import CATEGORY_NAMES, LOW_IMPACT, match_uri, match_user_agent, normalize_uri
 
 E = HttpEvent
+log = logging.getLogger("detector")
 ORIGIN = datetime(2000, 1, 1, tzinfo=timezone.utc)
 ORIGIN_SQL = "TIMESTAMPTZ '2000-01-01 00:00:00+00'"
 OPEN_STATUSES = ("new", "in_progress")
@@ -63,6 +66,7 @@ class RunResult:
     created: int = 0
     updated: int = 0
     skipped: bool = False
+    rule_errors: list[str] = field(default_factory=list)
 
 
 # ---------- вспомогательное ----------
@@ -371,19 +375,37 @@ def run_once(session: Session) -> RunResult:
     ).one()
     rules = load_rules(session)
 
+    errors: list[str] = []
+
+    def guarded(code: str, fn) -> Any:
+        """Ошибка одного правила не останавливает остальные и не блокирует детектор.
+
+        Правило выполняется в своей точке сохранения (SAVEPOINT): при ошибке откатывается
+        только оно. Потеря связи с БД прерывает весь проход — его повторит общий цикл.
+        """
+        try:
+            with session.begin_nested():
+                return fn()
+        except (OperationalError, InterfaceError):
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("правило %s: ошибка, в этом проходе пропущено", code)
+            errors.append(code)
+            return None
+
     findings: list[Finding] = []
     if new_events:
-        if rules["R1"].enabled:
-            findings += _threshold(session, rules["R1"], tmin, tmax, None)
-        if rules["R2"].enabled:
-            findings += _threshold(session, rules["R2"], tmin, tmax, E.status_code == 404)
-        if rules["R3"].enabled:
-            findings += _threshold(session, rules["R3"], tmin, tmax, E.status_code.in_(rules["R3"].params["statuses"]))
-        findings += _signatures(session, rules, last_id, hi)
-        if rules["R6"].enabled:
-            findings += _share_5xx(session, rules["R6"], tmin, tmax)
-        if rules["R7"].enabled:
-            findings += _zscore(session, rules["R7"], tmin, tmax)
+        checks = [
+            ("R1", lambda: _threshold(session, rules["R1"], tmin, tmax, None)),
+            ("R2", lambda: _threshold(session, rules["R2"], tmin, tmax, E.status_code == 404)),
+            ("R3", lambda: _threshold(session, rules["R3"], tmin, tmax, E.status_code.in_(rules["R3"].params["statuses"]))),
+            ("R6", lambda: _share_5xx(session, rules["R6"], tmin, tmax)),
+            ("R7", lambda: _zscore(session, rules["R7"], tmin, tmax)),
+        ]
+        for code, fn in checks:
+            if rules[code].enabled:
+                findings += guarded(code, fn) or []
+        findings += guarded("R4/R5", lambda: _signatures(session, rules, last_id, hi)) or []
 
     nets = _whitelist(session)
     findings = [f for f in findings if f.src_ip is None or not _is_whitelisted(f.src_ip, nets)]
@@ -391,10 +413,14 @@ def run_once(session: Session) -> RunResult:
 
     result = RunResult(new_events=new_events, findings=len(findings))
     for finding in findings:
-        if _apply(session, finding, rules):
+        created = guarded(finding.rule, lambda f=finding: _apply(session, f, rules))
+        if created is None:
+            continue
+        if created:
             result.created += 1
         else:
             result.updated += 1
+    result.rule_errors = sorted(set(errors))
 
     now = datetime.now(timezone.utc)
     if state is None:

@@ -7,13 +7,13 @@
 import argparse
 import logging
 import os
-import time
 
 from sqlalchemy import delete
 
 from .. import config
 from ..db import SessionLocal, engine, init_db, wait_for_db
 from ..models import HttpEvent, IngestState
+from ..runtime import run_forever
 from .service import ingest_new_lines
 
 log = logging.getLogger("ingest")
@@ -40,26 +40,30 @@ def main() -> None:
             session.commit()
         log.info("удалено прежних событий источника %s: %d", args.sensor, removed)
 
-    announced_wait = False
-    while True:
+    if not args.follow:
         if not os.path.exists(path):
-            if not args.follow:
-                log.error("файл не найден: %s", path)
-                raise SystemExit(1)
-            if not announced_wait:
-                log.info("ожидание файла %s (появится после первого HTTP-запроса)", path)
-                announced_wait = True
-        else:
-            announced_wait = False
-            with SessionLocal() as session:
-                lines, inserted = ingest_new_lines(session, path, args.sensor)
-            if lines:
-                log.info("прочитано строк: %d, добавлено событий: %d", lines, inserted)
-            elif not args.follow:
-                log.info("новых строк нет")
-        if not args.follow:
-            break
-        time.sleep(config.INGEST_POLL_INTERVAL)
+            log.error("файл не найден: %s", path)
+            raise SystemExit(1)
+        with SessionLocal() as session:
+            lines, inserted = ingest_new_lines(session, path, args.sensor)
+        log.info("прочитано строк: %d, добавлено событий: %d", lines, inserted)
+        return
+
+    waiting = {"announced": False}
+
+    def step() -> None:
+        # Файла может не быть (ещё не было запросов или Zeek перезапускается) — ingest_new_lines
+        # в этом случае дочитает переименованный файл, если он есть, или ничего не сделает.
+        if not os.path.exists(path) and not waiting["announced"]:
+            log.info("ожидание файла %s (появится после первого HTTP-запроса)", path)
+            waiting["announced"] = True
+        with SessionLocal() as session:
+            lines, inserted = ingest_new_lines(session, path, args.sensor)
+        if lines:
+            waiting["announced"] = False
+            log.info("прочитано строк: %d, добавлено событий: %d", lines, inserted)
+
+    run_forever(step, config.INGEST_POLL_INTERVAL, log, "загрузчик")
 
 
 if __name__ == "__main__":

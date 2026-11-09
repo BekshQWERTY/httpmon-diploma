@@ -2,13 +2,16 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.orm import Session
 
 from . import config
 from .api import alerts, auth, events, rules, stats
-from .db import SessionLocal, engine, init_db, wait_for_db
+from .db import SessionLocal, engine, get_session, init_db, wait_for_db
 from .users import ensure_initial_admin
 
 log = logging.getLogger("api")
@@ -79,6 +82,20 @@ app.include_router(rules.router)
 app.include_router(rules.whitelist_router)
 
 
-@app.get("/api/health", tags=["Служебное"], summary="Проверка доступности")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+@app.exception_handler(OperationalError)
+@app.exception_handler(InterfaceError)
+async def database_unavailable(_: Request, exc: Exception) -> JSONResponse:
+    # Потеря связи с PostgreSQL: понятный ответ 503 вместо «Internal Server Error».
+    # Интерфейс покажет сообщение и сам повторит запрос при следующем обновлении.
+    log.warning("база данных недоступна: %s", str(getattr(exc, "orig", exc)).strip().splitlines()[0][:160])
+    return JSONResponse({"detail": "база данных временно недоступна, повторите попытку"}, status_code=503,
+                        headers={"Retry-After": "5", **SECURITY_HEADERS})
+
+
+@app.get("/api/health", tags=["Служебное"], summary="Проверка доступности API и базы данных")
+def health(session: Session = Depends(get_session)) -> JSONResponse:
+    try:
+        session.execute(text("SELECT 1"))
+    except (OperationalError, InterfaceError):
+        return JSONResponse({"status": "degraded", "database": "unavailable"}, status_code=503)
+    return JSONResponse({"status": "ok", "database": "ok"})

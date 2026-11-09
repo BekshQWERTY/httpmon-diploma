@@ -39,6 +39,13 @@ x-backend: &backend
   networks: [lab]
   depends_on:
     db: { condition: service_healthy }
+  # Неисправен, если сервис дольше 60 с не может выполнить проход (завис, нет связи с БД)
+  healthcheck:
+    test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime('/tmp/heartbeat')<60 else 1)"]
+    interval: 15s
+    timeout: 5s
+    retries: 3
+    start_period: 30s
 
 services:
   # Тестовое веб-приложение, трафик к которому анализирует Zeek
@@ -51,6 +58,12 @@ services:
     read_only: true
     tmpfs: ["/tmp:size=16m"]
     pids_limit: 128
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     volumes:
       - ./lab/shop:/srv:ro
     ports:
@@ -68,9 +81,12 @@ services:
     read_only: true
     tmpfs: ["/tmp:size=64m"]
     working_dir: /zeek-logs
-    command: ["zeek", "-C", "-i", "eth0", "LogAscii::use_json=T"]
+    command: ["zeek", "-C", "-i", "eth0", "LogAscii::use_json=T", "/scripts/httpmon.zeek"]
+    mem_limit: 1g
+    stop_grace_period: 30s  # время на ротацию http.log при остановке
     volumes:
       - ./data/zeek-logs:/zeek-logs
+      - ./lab/zeek:/scripts:ro
     depends_on: [shop]
 
   db:
@@ -90,6 +106,8 @@ services:
     ports:
       - "127.0.0.1:${DB_PORT:-15432}:5432"
     networks: [lab]
+    mem_limit: 1g
+    shm_size: 128m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U httpmon -d httpmon"]
       interval: 3s
@@ -100,6 +118,7 @@ services:
   ingest:
     <<: *backend
     command: ["python", "-m", "app.ingest", "--follow"]
+    mem_limit: 512m
     volumes:
       - ./data/zeek-logs:/zeek-logs:ro
 
@@ -107,6 +126,7 @@ services:
   detector:
     <<: *backend
     command: ["python", "-m", "app.detector", "--follow"]
+    mem_limit: 768m
 
   # REST API. Доступен только через веб-интерфейс и с этого компьютера (127.0.0.1:8800).
   # X-Forwarded-For принимается только от веб-сервера (WEB_IP) — иначе адрес клиента можно подделать.
@@ -115,6 +135,13 @@ services:
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header",
               "--proxy-headers", "--forwarded-allow-ips", "${WEB_IP:-172.31.250.10}", "--limit-concurrency", "200"]
     tmpfs: ["/tmp:size=1g"]  # запас для замера производительности (app.bench)
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     ports:
       - "127.0.0.1:${API_PORT:-8800}:8000"
 
@@ -126,12 +153,19 @@ services:
     read_only: true
     tmpfs: ["/data:uid=65534,gid=65534,mode=700", "/config:uid=65534,gid=65534,mode=700", "/tmp"]
     pids_limit: 128
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-8088}:80"
     networks:
       lab:
         ipv4_address: ${WEB_IP:-172.31.250.10}
-    depends_on: [api]
+    depends_on:
+      api: { condition: service_healthy }
 
 networks:
   lab:
