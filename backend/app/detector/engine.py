@@ -411,3 +411,19 @@ def rebuild(session: Session) -> None:
     session.execute(delete(Alert))
     session.execute(delete(DetectorState))
     session.commit()
+
+
+def purge_old_events(session: Session, days: int, batch: int = 10_000) -> int:
+    """Удаляет события старше days дней пачками (без долгой блокировки таблицы). Возвращает число удалённых."""
+    if days <= 0:
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    removed = 0
+    while True:
+        # записи, загруженные из pcap, — осознанные эксперименты: их срок хранения не ограничиваем
+        ids = select(E.id).where(E.ts < cutoff, ~E.sensor.startswith("pcap:")).limit(batch).scalar_subquery()
+        count = session.execute(delete(E).where(E.id.in_(ids))).rowcount
+        session.commit()
+        removed += count
+        if count < batch:
+            return removed

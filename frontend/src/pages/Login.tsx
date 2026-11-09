@@ -1,16 +1,22 @@
 import { FormEvent, useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { Logo } from '../components/Icons';
 import { ErrorBox } from '../components/ui';
 import { useApi } from '../hooks';
 
+/** Возврат после входа только на свою страницу: «//evil.com», «/\\evil.com», «https://…» отбрасываются. */
+function safePath(path: string | undefined): string {
+  if (!path || !path.startsWith('/') || path.startsWith('//') || path.includes('\\') || /[\u0000-\u001f]/.test(path)) return '/';
+  return path;
+}
+
 export default function Login() {
   const { user, ready, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from ?? '/';
+  const from = safePath((location.state as { from?: string } | null)?.from);
   const config = useApi<{ self_registration: boolean }>('/auth/config');
 
   const [mode, setMode] = useState<'login' | 'register'>('login');

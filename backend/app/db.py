@@ -46,3 +46,6 @@ def init_db(bind: Engine = engine) -> None:
         if conn.dialect.name == "postgresql":
             conn.execute(text("SELECT pg_advisory_xact_lock(:id)"), {"id": SCHEMA_LOCK_ID})
         Base.metadata.create_all(conn)
+        # Миграции для баз, созданных предыдущими версиями (create_all не меняет существующие таблицы)
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0"))

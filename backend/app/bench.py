@@ -1,10 +1,9 @@
 """Замеры производительности для главы 3: загрузка журнала, анализ детектором, время ответа API.
 
-    docker compose run --rm --no-deps \\
-      -e BENCH_DATABASE_URL=postgresql+psycopg://httpmon:httpmon@db:5432/httpmon_test \\
+    docker compose run --rm --no-deps -e BENCH_DATABASE_NAME=httpmon_test \\
       api python -m app.bench --sizes 10000 100000 1000000 > docs/results/benchmark.md
 
-ВНИМАНИЕ: база BENCH_DATABASE_URL полностью очищается перед каждым замером.
+ВНИМАНИЕ: база BENCH_DATABASE_NAME полностью очищается перед каждым замером.
 Рабочую базу стенда указать нельзя — скрипт откажется работать.
 
 Журнал синтетический и «нормальный»: 200 источников, около 150 запросов в минуту,
@@ -69,7 +68,7 @@ def log(msg: str) -> None:
 
 def synth_log(path: str, n: int, seed: int = 1) -> None:
     """Пишет n строк в формате Zeek http.log (JSON)."""
-    rnd = random.Random(seed)
+    rnd = random.Random(seed)  # nosec B311 — синтетические данные для замера, не криптография
     start = START.timestamp()
     step = 60 / RATE_PER_MIN
     codes, weights = zip(*STATUSES)
@@ -115,7 +114,7 @@ def measure_api(engine: Engine, repeats: int, n: int) -> list[tuple[str, float, 
         with factory() as session:
             yield session
 
-    bench_user = User(id=0, login="bench", password_hash="", role="admin", is_active=True,
+    bench_user = User(id=0, login="bench", password_hash="", role="admin", is_active=True,  # nosec B106 — фиктивный пользователь замера, вход им невозможен
                       created_at=datetime.now(timezone.utc))
     app.dependency_overrides[get_session] = session_override
     app.dependency_overrides[current_user] = lambda: bench_user
@@ -229,9 +228,11 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=20)
     args = parser.parse_args()
 
-    url = os.getenv("BENCH_DATABASE_URL")
+    url = os.getenv("BENCH_DATABASE_URL") or (
+        config.database_url_for(os.environ["BENCH_DATABASE_NAME"]) if os.getenv("BENCH_DATABASE_NAME") else None
+    )
     if not url:
-        raise SystemExit("задайте BENCH_DATABASE_URL — отдельную базу, которую можно очищать")
+        raise SystemExit("задайте BENCH_DATABASE_NAME (например httpmon_test) — отдельную базу, которую можно очищать")
     if url == config.DATABASE_URL:
         raise SystemExit("BENCH_DATABASE_URL совпадает с рабочей базой стенда — замер её бы очистил")
     engine = create_engine(url)

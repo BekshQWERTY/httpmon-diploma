@@ -64,7 +64,8 @@ def test_self_registration_gives_only_viewer_role(api, monkeypatch):
 
 @pytest.mark.parametrize(
     ("login_name", "password"),
-    [("ab", "Long-Enough-1"), ("bad login", "Long-Enough-1"), ("user1", "short"), ("user1", "my-user1-pass")],
+    [("ab", "Long-Enough-1"), ("bad login", "Long-Enough-1"), ("user1", "short"), ("user1", "my-user1-pass"),
+     ("user1", "qwertyuiop"), ("user1", "aaaaaaaaaaaa")],
 )
 def test_password_and_login_policy(api, admin, login_name, password):
     resp = api.post("/api/auth/register", json={"login": login_name, "password": password}, headers=bearer(admin))

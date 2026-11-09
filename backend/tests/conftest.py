@@ -1,7 +1,8 @@
 """Общие фикстуры.
 
-Интеграционные тесты работают с отдельной базой PostgreSQL из TEST_DATABASE_URL
-(в стенде это httpmon_test). Без неё запускаются только модульные тесты.
+Интеграционные тесты работают с отдельной базой PostgreSQL: TEST_DATABASE_URL или
+TEST_DATABASE_NAME — имя базы на том же сервере, что и DATABASE_URL (в стенде httpmon_test).
+Без них запускаются только модульные тесты.
 """
 import os
 
@@ -13,16 +14,21 @@ from sqlalchemy.orm import sessionmaker
 from app import models  # noqa: F401
 from app.db import Base, get_session
 from app.main import app
-from app.security import create_token, login_limiter
+from app import config
+from app.security import create_token, limits
 from app.users import create_user
 
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL") or (
+    config.database_url_for(os.environ["TEST_DATABASE_NAME"]) if os.getenv("TEST_DATABASE_NAME") else None
+)
 
 
 @pytest.fixture(scope="session")
 def engine():
     if not TEST_DATABASE_URL:
-        pytest.skip("TEST_DATABASE_URL не задан: интеграционные тесты пропущены")
+        pytest.skip("TEST_DATABASE_NAME не задан: интеграционные тесты пропущены")
+    if TEST_DATABASE_URL == config.DATABASE_URL:
+        pytest.exit("тестовая база совпадает с рабочей — тесты её бы очистили", returncode=2)
     eng = create_engine(TEST_DATABASE_URL)
     Base.metadata.drop_all(eng)
     Base.metadata.create_all(eng)
@@ -50,14 +56,14 @@ def api(engine, session):
             yield s
 
     app.dependency_overrides[get_session] = override
-    login_limiter.clear()
+    limits.clear()
     yield TestClient(app)
     app.dependency_overrides.clear()
-    login_limiter.clear()
+    limits.clear()
 
 
 def bearer(user) -> dict[str, str]:
-    token, _ = create_token(user.id, user.role)
+    token, _ = create_token(user)
     return {"Authorization": f"Bearer {token}"}
 
 

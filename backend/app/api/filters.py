@@ -27,13 +27,13 @@ class EventFilters:
 def event_filters(
     ts_from: datetime | None = Query(None, alias="from", description="начало периода, ISO 8601 (включительно)"),
     ts_to: datetime | None = Query(None, alias="to", description="конец периода, ISO 8601 (не включительно)"),
-    method: str | None = Query(None, description="HTTP-метод: GET, POST…"),
-    status: str | None = Query(None, description="код ответа (404) или класс (4xx)"),
-    src_ip: str | None = Query(None, description="IP-адрес источника"),
-    host: str | None = Query(None, description="значение заголовка Host"),
-    uri_contains: str | None = Query(None, description="подстрока в URI"),
-    ua_contains: str | None = Query(None, description="подстрока в User-Agent"),
-    q: str | None = Query(None, description="поиск сразу по URI, IP-адресу и User-Agent"),
+    method: str | None = Query(None, max_length=16, description="HTTP-метод: GET, POST…"),
+    status: str | None = Query(None, max_length=3, description="код ответа (404) или класс (4xx)"),
+    src_ip: str | None = Query(None, max_length=45, description="IP-адрес источника"),
+    host: str | None = Query(None, max_length=255, description="значение заголовка Host"),
+    uri_contains: str | None = Query(None, max_length=200, description="подстрока в URI"),
+    ua_contains: str | None = Query(None, max_length=200, description="подстрока в User-Agent"),
+    q: str | None = Query(None, max_length=200, description="поиск сразу по URI, IP-адресу и User-Agent"),
 ) -> EventFilters:
     if status and not STATUS_RE.match(status):
         raise HTTPException(422, "status: ожидается код (404) или класс (4xx)")

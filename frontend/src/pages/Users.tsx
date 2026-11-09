@@ -133,6 +133,58 @@ export default function Users() {
         </div>
       </Card>
       <RegisterForm onCreated={users.reload} />
+      <ResetPasswordForm users={(users.data ?? []).filter((u) => u.id !== me?.id)} />
     </>
+  );
+}
+
+function ResetPasswordForm({ users }: { users: User[] }) {
+  const [userId, setUserId] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setDone(null);
+    if (password !== repeat) {
+      setError('пароли не совпадают');
+      return;
+    }
+    try {
+      const user = await api<User>(`/auth/users/${userId}`, { method: 'PATCH', body: { password } });
+      setDone(`Пароль пользователя ${user.login} сброшен, его активные сеансы завершены`);
+      setPassword('');
+      setRepeat('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  if (!users.length) return null;
+  return (
+    <Card title="Сброс пароля" meta="свой пароль меняется на странице учётной записи">
+      <form className="card-body" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="form-grid">
+          <label className="field">Пользователь
+            <select className="select" value={userId} onChange={(e) => setUserId(e.target.value)} required>
+              <option value="" disabled>Выберите…</option>
+              {users.map((u) => <option key={u.id} value={u.id}>{u.login}</option>)}
+            </select>
+          </label>
+          <label className="field">Новый пароль
+            <input className="input" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </label>
+          <label className="field">Повторите пароль
+            <input className="input" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
+          </label>
+          <button type="submit" className="btn" style={{ height: 34, flex: 'none' }}>Сбросить пароль</button>
+        </div>
+        <ErrorBox error={error} />
+        {done && <div className="notice" role="status">{done}</div>}
+      </form>
+    </Card>
   );
 }

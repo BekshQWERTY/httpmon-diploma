@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet } from 'react-router';
 import { AlertPage, HttpEvent, Page } from '../api';
 import { useAuth } from '../auth';
 import { fmtAgo } from '../format';
@@ -50,7 +50,9 @@ export default function Layout() {
         <div className="sidebar-foot">
           <SensorStatus tick={tick} />
           <div className="user-row">
-            <span className="ellipsis">{user?.login} · {user?.role === 'admin' ? 'администратор' : 'наблюдатель'}</span>
+            <NavLink to="/account" className="ellipsis" style={{ color: 'var(--text-2)' }} title="Учётная запись и смена пароля">
+              {user?.login} · {user?.role === 'admin' ? 'администратор' : 'наблюдатель'}
+            </NavLink>
             <button type="button" className="btn-link" style={{ color: 'var(--text-3)', fontSize: 12 }} onClick={logout}>Выйти</button>
           </div>
         </div>

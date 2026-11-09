@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { api, queryString, AlertDetail, AlertPage, AlertStatus } from '../api';
 import { useAuth } from '../auth';
 import { IncidentBars } from '../components/Charts';

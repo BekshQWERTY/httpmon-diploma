@@ -1,8 +1,10 @@
 """Загрузка новых строк http.log в базу данных."""
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from ..models import HttpEvent, IngestState
@@ -28,7 +30,34 @@ def insert_events(session: Session, events: list[dict[str, Any]]) -> int:
     """
     inserted = 0
     for start in range(0, len(events), BATCH_SIZE):
-        inserted += len(session.execute(INSERT_STMT, events[start: start + BATCH_SIZE]).all())
+        batch = events[start: start + BATCH_SIZE]
+        try:
+            with session.begin_nested():  # SAVEPOINT: ошибка откатывает только эту пачку
+                inserted += len(session.execute(INSERT_STMT, batch).all())
+        except DBAPIError:
+            inserted += _insert_one_by_one(session, batch)
+    return inserted
+
+
+log = logging.getLogger("ingest")
+
+
+def _insert_one_by_one(session: Session, batch: list[dict[str, Any]]) -> int:
+    """Запасной путь: если пачку отвергла БД, вставляем по одной и пропускаем «ядовитые» записи.
+
+    Без этого одна запись, которую не принимает PostgreSQL, роняла бы загрузчик,
+    он перезапускался бы на той же строке — и мониторинг останавливался навсегда.
+    """
+    inserted = skipped = 0
+    for event in batch:
+        try:
+            with session.begin_nested():
+                inserted += len(session.execute(INSERT_STMT, [event]).all())
+        except DBAPIError as err:
+            skipped += 1
+            log.warning("запись пропущена (uid=%s): %s", event.get("uid"), str(err.orig).splitlines()[0][:200])
+    if skipped:
+        log.warning("в пачке пропущено записей: %d", skipped)
     return inserted
 
 

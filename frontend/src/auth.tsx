@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router';
 import { api, getToken, setToken, setUnauthorizedHandler, TokenOut, User } from './api';
 
 interface AuthState {
@@ -7,6 +7,7 @@ interface AuthState {
   ready: boolean;
   login: (login: string, password: string) => Promise<void>;
   logout: () => void;
+  replaceSession: (res: TokenOut) => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -15,12 +16,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
 
-  const logout = useCallback(() => {
+  // Локальный сброс (токен уже недействителен) и полноценный выход с отзывом токена на сервере
+  const dropSession = useCallback(() => {
     setToken(null);
     setUser(null);
   }, []);
+  const logout = useCallback(() => {
+    api('/auth/logout', { method: 'POST' }).catch(() => undefined).finally(dropSession);
+  }, [dropSession]);
 
-  useEffect(() => setUnauthorizedHandler(logout), [logout]);
+  useEffect(() => setUnauthorizedHandler(dropSession), [dropSession]);
 
   useEffect(() => {
     if (!getToken()) {
@@ -39,7 +44,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
   }, []);
 
-  const value = useMemo(() => ({ user, ready, login, logout }), [user, ready, login, logout]);
+  const replaceSession = useCallback((res: TokenOut) => {
+    setToken(res.access_token);
+    setUser(res.user);
+  }, []);
+
+  const value = useMemo(() => ({ user, ready, login, logout, replaceSession }), [user, ready, login, logout, replaceSession]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

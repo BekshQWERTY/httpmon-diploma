@@ -37,7 +37,7 @@ def test_iso_timestamp():
 
 def test_removes_nul_and_truncates_long_values():
     line = (
-        '{"ts":1,"uid":"C3","id.orig_h":"10.0.0.1","id.orig_p":1,"id.resp_h":"10.0.0.2","id.resp_p":80,'
+        '{"ts":1794216401,"uid":"C3","id.orig_h":"10.0.0.1","id.orig_p":1,"id.resp_h":"10.0.0.2","id.resp_p":80,'
         '"host":"' + "a" * 300 + '","uri":"/x\\u0000y"}'
     )
     e = parse_http_line(line, "s")

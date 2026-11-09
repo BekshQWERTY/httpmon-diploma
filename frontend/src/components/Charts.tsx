@@ -1,5 +1,5 @@
 /** Графики на обычной разметке: столбцы по времени и столбцы инцидента. */
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { fmtDate, fmtHM, fmtInt, fmtTime } from '../format';
 
 export interface Bar {

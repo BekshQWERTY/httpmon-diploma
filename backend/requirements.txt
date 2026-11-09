@@ -1,6 +1,10 @@
-fastapi>=0.110
-uvicorn[standard]>=0.29
-sqlalchemy>=2.0.25
-psycopg[binary]>=3.1
-pyjwt>=2.8
-argon2-cffi>=23.1
+# Версии закреплены: сборка воспроизводима, а новая версия зависимости не попадёт в систему без проверки.
+# Проверка на известные уязвимости: pip-audit -r requirements.txt
+fastapi==0.162.2
+starlette==1.10.0
+pydantic==2.14.3
+uvicorn[standard]==0.54.0
+sqlalchemy==2.1.8
+psycopg[binary]==3.3.8
+pyjwt==2.15.1
+argon2-cffi==25.1.0

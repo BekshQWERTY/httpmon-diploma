@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/events", tags=["События"], dependencies=[
 @router.get("", response_model=EventPage, summary="Список HTTP-запросов с фильтрами")
 def list_events(
     filters: EventFilters = Depends(event_filters),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=100_000),
     size: int = Query(50, ge=1, le=200),
     sort: Literal["-ts", "ts"] = Query("-ts", description="-ts — сначала новые, ts — сначала старые"),
     session: Session = Depends(get_session),

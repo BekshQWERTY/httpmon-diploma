@@ -35,17 +35,43 @@ def normalize_login(login: str) -> str:
     return login.strip().lower()
 
 
+# Самые частые пароли из утечек (в том числе длиной от 10 символов) и их основы
+COMMON_PASSWORDS = {
+    "1234567890", "0987654321", "12345678910", "123456789a", "1q2w3e4r5t", "1qaz2wsx3edc",
+    "qwertyuiop", "qwerty12345", "qwerty123456", "asdfghjkl1", "zxcvbnm123", "password12",
+    "password123", "password1234", "passw0rd123", "iloveyou12", "administrator", "admin12345",
+    "adminadmin", "welcome123", "letmein123", "changeme123", "1111111111", "0000000000",
+    "abc1234567", "abcdefghij", "qazwsxedcr", "monkey12345", "dragon12345", "superman123",
+    "йцукенгшщз", "пароль1234", "парольпароль",
+}
+
+
+def validate_password(password: str, login: str) -> None:
+    if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+        raise UserError(f"пароль: от {PASSWORD_MIN} до {PASSWORD_MAX} символов")
+    lowered = password.lower()
+    if login and login in lowered:
+        raise UserError("пароль не должен содержать логин")
+    if lowered in COMMON_PASSWORDS or len(set(lowered)) < 4:
+        raise UserError("пароль слишком простой: он есть в списках популярных паролей или почти из одного символа")
+
+
 def validate_new_user(login: str, password: str, role: str) -> str:
     login = normalize_login(login)
     if not LOGIN_RE.fullmatch(login):
         raise UserError("логин: 3–64 символа, латинские буквы, цифры, точка, дефис, подчёркивание")
-    if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
-        raise UserError(f"пароль: от {PASSWORD_MIN} до {PASSWORD_MAX} символов")
-    if login in password.lower():
-        raise UserError("пароль не должен содержать логин")
+    validate_password(password, login)
     if role not in ROLES:
         raise UserError("роль: admin или viewer")
     return login
+
+
+def set_password(session: Session, user: User, password: str) -> None:
+    """Меняет пароль и отзывает все ранее выданные токены пользователя."""
+    validate_password(password, user.login)
+    user.password_hash = hash_password(password)
+    user.token_version = (user.token_version or 0) + 1
+    session.commit()
 
 
 def create_user(session: Session, login: str, password: str, role: str = "viewer") -> User:
@@ -56,6 +82,7 @@ def create_user(session: Session, login: str, password: str, role: str = "viewer
         role=role,
         is_active=True,
         created_at=datetime.now(timezone.utc),
+        token_version=0,
     )
     session.add(user)
     try:

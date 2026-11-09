@@ -1,5 +1,6 @@
 """Инциденты: список, карточка, смена статуса."""
 import ipaddress
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -15,6 +16,7 @@ from .deps import admin_user, current_user
 from .schemas import AlertDetail, AlertLogOut, AlertOut, AlertPage
 
 router = APIRouter(prefix="/api/alerts", tags=["Инциденты"], dependencies=[Depends(current_user)])
+audit = logging.getLogger("security")
 
 STATUSES = ("new", "in_progress", "closed", "false_positive")
 STATUS_NAMES = {"new": "Новый", "in_progress": "В работе", "closed": "Закрыт", "false_positive": "Ложное срабатывание"}
@@ -63,11 +65,11 @@ def list_alerts(
     status: Literal["open", "new", "in_progress", "closed", "false_positive", "all"] = Query(
         "open", description="open — новые и в работе"),
     severity: Literal["low", "medium", "high"] | None = None,
-    rule: str | None = Query(None, description="код правила, например R2"),
-    src_ip: str | None = None,
+    rule: str | None = Query(None, max_length=4, description="код правила, например R2"),
+    src_ip: str | None = Query(None, max_length=45),
     ts_from: datetime | None = Query(None, alias="from", description="инциденты, окно которых пересекается с периодом"),
     ts_to: datetime | None = Query(None, alias="to"),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=100_000),
     size: int = Query(50, ge=1, le=200),
     session: Session = Depends(get_session),
 ) -> AlertPage:
@@ -142,4 +144,7 @@ def update_alert(
         session.add(AlertLog(alert_id=alert.id, ts=now, actor=user.login, action="whitelist",
                              message=f"Источник {cidr} добавлен в белый список"))
     session.commit()
+    if changing or data.whitelist_source:
+        audit.info("инцидент #%d: статус=%s белый_список=%s администратор=%r",
+                   alert.id, alert.status, data.whitelist_source, user.login)
     return _detail(session, alert)

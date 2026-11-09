@@ -10,7 +10,7 @@ import time
 
 from .. import config
 from ..db import SessionLocal, engine, init_db, wait_for_db
-from .engine import rebuild, run_once
+from .engine import purge_old_events, rebuild, run_once
 
 log = logging.getLogger("detector")
 
@@ -34,7 +34,14 @@ def main() -> None:
         log.info("инциденты удалены, анализ начнётся с первого события")
 
     log.info("детектор запущен (%s)", "постоянная работа" if args.follow else "один проход")
+    next_purge = 0.0
     while True:
+        if args.follow and time.monotonic() >= next_purge and config.RETENTION_DAYS > 0:
+            with SessionLocal() as session:
+                removed = purge_old_events(session, config.RETENTION_DAYS)
+            if removed:
+                log.info("удалено событий старше %d дн.: %d", config.RETENTION_DAYS, removed)
+            next_purge = time.monotonic() + 3600
         with SessionLocal() as session:
             result = run_once(session)
         if result.new_events or result.findings:

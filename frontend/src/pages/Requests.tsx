@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { AlertPage, download, HttpEvent, Page, Params, Summary } from '../api';
 import { IconDownload, IconSearch } from '../components/Icons';
 import { Code, Empty, ErrorBox, FilterTag, Segmented } from '../components/ui';

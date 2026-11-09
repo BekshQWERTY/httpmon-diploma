@@ -67,6 +67,9 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Номер «поколения» токенов: при выходе, смене пароля или роли увеличивается,
+    # и все ранее выданные токены пользователя перестают действовать.
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class Alert(Base):

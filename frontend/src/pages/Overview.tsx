@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { Alert, AlertPage, StatusCount, Summary, TimelinePoint, TopItem } from '../api';
 import { Band, Bar, Legend, TrafficChart } from '../components/Charts';
 import { IconRefresh } from '../components/Icons';

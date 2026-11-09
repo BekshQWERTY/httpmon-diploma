@@ -1,53 +1,89 @@
 # Экспериментальный стенд и серверная часть HTTP-монитора.
 #
 #   docker compose up -d --build     # магазин, Zeek, БД, загрузчик, детектор, API, веб-интерфейс
-#   docker compose logs -f ingest    # как журналы Zeek попадают в БД
 #
-# Порты на компьютере: интерфейс 8088, магазин 8080, API 8800 (Swagger: /docs), PostgreSQL 127.0.0.1:15432.
+# По умолчанию все порты открыты только на этом компьютере (127.0.0.1):
+# интерфейс 8088, магазин 8080, API 8800, PostgreSQL 15432.
+# Открыть интерфейс и магазин в локальную сеть — BIND_ADDR=0.0.0.0 в .env (см. README, раздел «Безопасность»).
+#
+# Каждый контейнер: без лишних привилегий (cap_drop: ALL, no-new-privileges), файловая система
+# только для чтения, ограниченные журналы Docker (защита диска от переполнения).
 name: httpmon
 
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
 x-backend-env: &backend-env
-  DATABASE_URL: postgresql+psycopg://httpmon:httpmon@db:5432/httpmon
+  DATABASE_URL: postgresql+psycopg://httpmon:${DB_PASSWORD:?задайте DB_PASSWORD в .env}@db:5432/httpmon
   ZEEK_LOG_DIR: /zeek-logs
   SENSOR_NAME: zeek-lab-01
-  CORS_ORIGINS: http://localhost:5173
-  JWT_SECRET: ${JWT_SECRET:-}
+  JWT_SECRET: ${JWT_SECRET:?задайте JWT_SECRET в .env}
   ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
   ALLOW_SELF_REGISTRATION: ${ALLOW_SELF_REGISTRATION:-false}
+  ENABLE_DOCS: ${ENABLE_DOCS:-false}
+  RETENTION_DAYS: ${RETENTION_DAYS:-90}
+
+x-backend: &backend
+  <<: *hardening
+  build: ./backend
+  read_only: true
+  tmpfs: ["/tmp:size=64m"]
+  pids_limit: 256
+  environment: *backend-env
+  networks: [lab]
+  depends_on:
+    db: { condition: service_healthy }
 
 services:
   # Тестовое веб-приложение, трафик к которому анализирует Zeek
   shop:
+    <<: *hardening
     image: python:3.12-slim
     command: ["python", "/srv/app.py"]
+    user: "65534:65534"  # nobody
+    environment: { PYTHONDONTWRITEBYTECODE: "1" }
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    pids_limit: 128
     volumes:
       - ./lab/shop:/srv:ro
     ports:
-      - "${SHOP_PORT:-8080}:80"
+      - "${BIND_ADDR:-127.0.0.1}:${SHOP_PORT:-8080}:80"
     networks:
       lab:
         aliases: [shop.lab]
-    restart: unless-stopped
 
   # Сенсор: слушает сетевой интерфейс контейнера shop и пишет журналы в ./data/zeek-logs
   zeek:
+    <<: *hardening
     image: zeek/zeek:${ZEEK_VERSION:-9.0.1}
     network_mode: "service:shop"
-    cap_add: [NET_RAW, NET_ADMIN]
+    cap_add: [NET_RAW, NET_ADMIN]  # только то, что нужно для захвата пакетов
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
     working_dir: /zeek-logs
     command: ["zeek", "-C", "-i", "eth0", "LogAscii::use_json=T"]
     volumes:
       - ./data/zeek-logs:/zeek-logs
     depends_on: [shop]
-    restart: unless-stopped
 
   db:
+    <<: *hardening
     image: postgres:16-alpine
+    # минимальный набор, нужный образу postgres, чтобы сменить владельца файлов и пользователя при старте
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    tmpfs: ["/tmp", "/var/run/postgresql"]
     environment:
       POSTGRES_DB: httpmon
       POSTGRES_USER: httpmon
-      POSTGRES_PASSWORD: httpmon
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?задайте DB_PASSWORD в .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./lab/db/init:/docker-entrypoint-initdb.d:ro
@@ -59,52 +95,49 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
-    restart: unless-stopped
 
   # Модуль сбора данных: дочитывает http.log и пишет события в БД
   ingest:
-    build: ./backend
+    <<: *backend
     command: ["python", "-m", "app.ingest", "--follow"]
-    environment: *backend-env
     volumes:
       - ./data/zeek-logs:/zeek-logs:ro
-    networks: [lab]
-    depends_on:
-      db: { condition: service_healthy }
-    restart: unless-stopped
 
-  # Детектор аномалий: правила R1–R7, создаёт и обновляет инциденты
+  # Детектор аномалий: правила R1–R7, создаёт и обновляет инциденты, удаляет старые события
   detector:
-    build: ./backend
+    <<: *backend
     command: ["python", "-m", "app.detector", "--follow"]
-    environment: *backend-env
-    networks: [lab]
-    depends_on:
-      db: { condition: service_healthy }
-    restart: unless-stopped
 
-  # REST API для веб-интерфейса
+  # REST API. Доступен только через веб-интерфейс и с этого компьютера (127.0.0.1:8800).
+  # X-Forwarded-For принимается только от веб-сервера (172.31.250.10) — иначе адрес клиента можно подделать.
   api:
-    build: ./backend
-    environment: *backend-env
+    <<: *backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header",
+              "--proxy-headers", "--forwarded-allow-ips", "172.31.250.10", "--limit-concurrency", "200"]
+    tmpfs: ["/tmp:size=1g"]  # запас для замера производительности (app.bench)
     ports:
-      - "${API_PORT:-8800}:8000"
-    networks: [lab]
-    depends_on:
-      db: { condition: service_healthy }
-    restart: unless-stopped
+      - "127.0.0.1:${API_PORT:-8800}:8000"
 
   # Веб-интерфейс (React) и прокси /api → api
   web:
+    <<: *hardening
     build: ./frontend
+    user: "65534:65534"  # nobody: порт 80 внутри контейнера доступен без root
+    read_only: true
+    tmpfs: ["/data:uid=65534,gid=65534,mode=700", "/config:uid=65534,gid=65534,mode=700", "/tmp"]
+    pids_limit: 128
     ports:
-      - "${WEB_PORT:-8088}:80"
-    networks: [lab]
+      - "${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-8088}:80"
+    networks:
+      lab:
+        ipv4_address: 172.31.250.10
     depends_on: [api]
-    restart: unless-stopped
 
 networks:
-  lab: {}
+  lab:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
 
 volumes:
   pgdata: {}

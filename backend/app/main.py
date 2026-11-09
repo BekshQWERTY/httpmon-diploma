@@ -2,8 +2,9 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from . import config
 from .api import alerts, auth, events, rules, stats
@@ -11,6 +12,15 @@ from .db import SessionLocal, engine, init_db, wait_for_db
 from .users import ensure_initial_admin
 
 log = logging.getLogger("api")
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",  # ответы API содержат данные мониторинга — не кэшировать
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
 
 
 @asynccontextmanager
@@ -22,21 +32,45 @@ async def lifespan(_: FastAPI):
         ensure_initial_admin(session)
     if config.JWT_SECRET_GENERATED:
         log.warning("JWT_SECRET не задан: используется случайный ключ, токены сбросятся при перезапуске")
+    if config.ENABLE_DOCS:
+        log.warning("Swagger включён (ENABLE_DOCS=true): схема API доступна без входа")
     yield
 
 
 app = FastAPI(
     title="HTTP-монитор API",
-    version="0.1.0",
+    version="0.2.0",
     description="Мониторинг и анализ HTTP-трафика на основе журналов сетевого анализатора Zeek.",
     lifespan=lifespan,
+    docs_url="/docs" if config.ENABLE_DOCS else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if config.ENABLE_DOCS else None,
 )
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=config.CORS_ORIGINS,
-    allow_methods=["GET", "POST", "PATCH"],
-    allow_headers=["Authorization", "Content-Type"],
-)
+
+if config.CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.CORS_ORIGINS,
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    # Тела запросов API маленькие (вход, комментарий, настройки) — большое тело отклоняем сразу
+    length = request.headers.get("content-length")
+    if length is not None and (not length.isdigit() or int(length) > config.MAX_BODY_BYTES):
+        return JSONResponse({"detail": "слишком большой запрос"}, status_code=413)
+    if request.method in ("POST", "PUT", "PATCH") and length is None and "chunked" in request.headers.get("transfer-encoding", ""):
+        return JSONResponse({"detail": "нужен заголовок Content-Length"}, status_code=411)
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+    return response
+
+
 app.include_router(auth.router)
 app.include_router(events.router)
 app.include_router(stats.router)
