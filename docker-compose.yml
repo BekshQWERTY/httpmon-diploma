@@ -1,0 +1,110 @@
+# Экспериментальный стенд и серверная часть HTTP-монитора.
+#
+#   docker compose up -d --build     # магазин, Zeek, БД, загрузчик, детектор, API, веб-интерфейс
+#   docker compose logs -f ingest    # как журналы Zeek попадают в БД
+#
+# Порты на компьютере: интерфейс 8088, магазин 8080, API 8800 (Swagger: /docs), PostgreSQL 127.0.0.1:15432.
+name: httpmon
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+psycopg://httpmon:httpmon@db:5432/httpmon
+  ZEEK_LOG_DIR: /zeek-logs
+  SENSOR_NAME: zeek-lab-01
+  CORS_ORIGINS: http://localhost:5173
+  JWT_SECRET: ${JWT_SECRET:-}
+  ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+  ALLOW_SELF_REGISTRATION: ${ALLOW_SELF_REGISTRATION:-false}
+
+services:
+  # Тестовое веб-приложение, трафик к которому анализирует Zeek
+  shop:
+    image: python:3.12-slim
+    command: ["python", "/srv/app.py"]
+    volumes:
+      - ./lab/shop:/srv:ro
+    ports:
+      - "${SHOP_PORT:-8080}:80"
+    networks:
+      lab:
+        aliases: [shop.lab]
+    restart: unless-stopped
+
+  # Сенсор: слушает сетевой интерфейс контейнера shop и пишет журналы в ./data/zeek-logs
+  zeek:
+    image: zeek/zeek:${ZEEK_VERSION:-9.0.1}
+    network_mode: "service:shop"
+    cap_add: [NET_RAW, NET_ADMIN]
+    working_dir: /zeek-logs
+    command: ["zeek", "-C", "-i", "eth0", "LogAscii::use_json=T"]
+    volumes:
+      - ./data/zeek-logs:/zeek-logs
+    depends_on: [shop]
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: httpmon
+      POSTGRES_USER: httpmon
+      POSTGRES_PASSWORD: httpmon
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./lab/db/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${DB_PORT:-15432}:5432"
+    networks: [lab]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U httpmon -d httpmon"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Модуль сбора данных: дочитывает http.log и пишет события в БД
+  ingest:
+    build: ./backend
+    command: ["python", "-m", "app.ingest", "--follow"]
+    environment: *backend-env
+    volumes:
+      - ./data/zeek-logs:/zeek-logs:ro
+    networks: [lab]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Детектор аномалий: правила R1–R7, создаёт и обновляет инциденты
+  detector:
+    build: ./backend
+    command: ["python", "-m", "app.detector", "--follow"]
+    environment: *backend-env
+    networks: [lab]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+
+  # REST API для веб-интерфейса
+  api:
+    build: ./backend
+    environment: *backend-env
+    ports:
+      - "${API_PORT:-8800}:8000"
+    networks: [lab]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Веб-интерфейс (React) и прокси /api → api
+  web:
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-8088}:80"
+    networks: [lab]
+    depends_on: [api]
+    restart: unless-stopped
+
+networks:
+  lab: {}
+
+volumes:
+  pgdata: {}

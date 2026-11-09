@@ -1,0 +1,14 @@
+# данные стенда: журналы Zeek, pcap, выгрузки
+data/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Node
+node_modules/
+dist/
+
+.env
