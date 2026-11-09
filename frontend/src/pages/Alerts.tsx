@@ -188,7 +188,7 @@ function AlertPanel({ id, refresh, onChanged }: { id: number; refresh: number; o
                 <div key={s.id} className="sample" title={s.uri ?? ''}>
                   <span className="muted">{fmtTime(s.ts, true)}</span>
                   <span style={{ color: 'var(--text-2)' }}>{s.method ?? '—'}</span>
-                  <span className="ellipsis"><Highlight text={text} fragment={m?.fragment} /></span>
+                  <span style={{ overflowWrap: 'anywhere' }}><Highlight text={text} fragment={m?.fragment} /></span>
                   <span className={`right ${codeTone(s.status_code)}`}>{s.status_code ?? '—'}</span>
                 </div>
               );

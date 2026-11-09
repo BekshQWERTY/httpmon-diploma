@@ -109,11 +109,11 @@ services:
     command: ["python", "-m", "app.detector", "--follow"]
 
   # REST API. Доступен только через веб-интерфейс и с этого компьютера (127.0.0.1:8800).
-  # X-Forwarded-For принимается только от веб-сервера (172.31.250.10) — иначе адрес клиента можно подделать.
+  # X-Forwarded-For принимается только от веб-сервера (WEB_IP) — иначе адрес клиента можно подделать.
   api:
     <<: *backend
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header",
-              "--proxy-headers", "--forwarded-allow-ips", "172.31.250.10", "--limit-concurrency", "200"]
+              "--proxy-headers", "--forwarded-allow-ips", "${WEB_IP:-172.31.250.10}", "--limit-concurrency", "200"]
     tmpfs: ["/tmp:size=1g"]  # запас для замера производительности (app.bench)
     ports:
       - "127.0.0.1:${API_PORT:-8800}:8000"
@@ -130,14 +130,14 @@ services:
       - "${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-8088}:80"
     networks:
       lab:
-        ipv4_address: 172.31.250.10
+        ipv4_address: ${WEB_IP:-172.31.250.10}
     depends_on: [api]
 
 networks:
   lab:
     ipam:
       config:
-        - subnet: 172.31.250.0/24
+        - subnet: ${LAB_SUBNET:-172.31.250.0/24}
 
 volumes:
   pgdata: {}

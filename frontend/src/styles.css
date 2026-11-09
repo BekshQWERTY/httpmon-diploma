@@ -246,7 +246,7 @@ dl.props dd.plain { font-family: var(--font); font-size: 12.5px; }
 .list-row:hover { background: var(--hover); text-decoration: none; color: var(--text); }
 .samples { border: 1px solid var(--divider); border-radius: 5px; overflow: hidden; }
 .sample {
-  display: grid; grid-template-columns: 84px 40px minmax(0, 1fr) 30px; gap: 8px; align-items: center;
+  display: grid; grid-template-columns: 84px 40px minmax(0, 1fr) 30px; gap: 8px; align-items: start;
   padding: 6px 10px; border-bottom: 1px solid var(--row-line); font: 11.5px var(--mono);
 }
 .sample:last-child { border-bottom: 0; }
