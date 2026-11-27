@@ -24,7 +24,7 @@ const CHECKS: Record<string, string[]> = {
   R4: ['Какие коды получили запросы с совпадениями: 500 — повод проверить обработку параметров', 'Проверить параметризацию запросов и экранирование в затронутых эндпоинтах'],
   R5: ['Есть ли у этого источника другие инциденты', 'Для служебных клиентов (мониторинг, интеграции) — добавить адрес в белый список'],
   R6: ['Журналы приложения за это окно: причина ошибок', 'Нет ли одновременных инцидентов R4 — атака могла вызвать ошибки'],
-  R7: ['Совпадает ли рост с плановыми работами или выгрузками', 'Нет ли одновременного роста 4xx и 5xx'],
+  R7: ['Совпадает ли рост с плановыми работами или выгрузками', 'Нет ли одновременного роста ошибок клиента (коды 400–499) и сервера (500–599)'],
 };
 
 function thresholdText(a: AlertDetail): string {
@@ -35,7 +35,7 @@ function thresholdText(a: AlertDetail): string {
     case 'R3': return `≥ ${p.threshold} ответов ${(p.statuses as number[] | undefined)?.join('/') ?? '401/403'} за ${p.window_seconds} с`;
     case 'R4': return 'сигнатуры атак в декодированном URI';
     case 'R5': return 'сигнатуры сканеров и клиентов в User-Agent';
-    case 'R6': return `доля 5xx ≥ ${fmtPct(Number(p.min_share ?? 0), 0)} за ${p.window_seconds} с`;
+    case 'R6': return `доля ошибок сервера (коды 500–599) ≥ ${fmtPct(Number(p.min_share ?? 0), 0)} за ${p.window_seconds} с`;
     case 'R7': return `z-оценка ≥ ${p.z_threshold} к среднему за ${p.baseline_minutes} мин`;
     default: return '—';
   }
@@ -118,9 +118,12 @@ function Actions({ alert, onDone }: { alert: AlertDetail; onDone: () => void }) 
   );
 }
 
+type PanelTab = 'summary' | 'requests' | 'handling';
+
 function AlertPanel({ id, refresh, onChanged }: { id: number; refresh: number; onChanged: () => void }) {
   const { user } = useAuth();
   const [version, setVersion] = useState(0);
+  const [tab, setTab] = useState<PanelTab>('summary');
   const detail = useApi<AlertDetail>(`/alerts/${id}`, undefined, `${refresh}:${version}`);
   const a = detail.data;
   if (detail.error && !a) return <aside className="card side-col"><div className="card-body"><ErrorBox error={detail.error} /></div></aside>;
@@ -129,94 +132,123 @@ function AlertPanel({ id, refresh, onChanged }: { id: number; refresh: number; o
   const points = incidentPoints(a);
   const p = a.details.params ?? {};
   const threshold = ['R1', 'R2', 'R3'].includes(a.rule_code) ? Number(p.threshold) : undefined;
-  const samples = [...(a.details.samples ?? [])].reverse().slice(0, 6);
+  const samples = [...(a.details.samples ?? [])].reverse();
   const matches = Object.entries(a.details.matches ?? {}).sort((x, y) => y[1] - x[1]);
   const peak = a.rule_code === 'R7' ? Object.values(a.details.per_bucket ?? {}).sort((x, y) => (y.z ?? 0) - (x.z ?? 0))[0] : undefined;
+  // Один столбец ничего не показывает — график нужен, когда есть порог или несколько интервалов
+  const showChart = threshold !== undefined ? points.length > 0 : points.filter((x) => x.v > 0).length > 1;
+  const tabs: { id: PanelTab; label: string; count?: number }[] = [
+    { id: 'summary', label: 'Сводка' },
+    { id: 'requests', label: 'Запросы', count: a.events_count },
+    { id: 'handling', label: 'Статус и журнал', count: a.log.length },
+  ];
 
   return (
-    <aside className="card side-col" aria-label="Карточка инцидента">
+    <aside className="card side-col incident-panel" aria-label="Карточка инцидента">
       <div className="card-head">
-        <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span className="mono strong">#{a.id}</span>
+          <span className="mono muted">{a.rule_code}</span>
           <Sev level={a.severity} suffix=" уровень" />
         </span>
         <StatusTag status={a.status} full />
       </div>
-      <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <h2 style={{ fontSize: 15, fontWeight: 600, letterSpacing: '-0.01em' }}>{a.rule_name}</h2>
+      <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 8 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 600, letterSpacing: '-0.01em' }}>{a.rule_name}</h2>
         <p style={{ margin: 0, color: 'var(--text-2)' }}>{a.description}</p>
       </div>
-      <dl className="props" style={{ paddingTop: 0 }}>
-        <dt>Правило</dt><dd className="plain">{a.rule_code} · {a.rule_name}</dd>
-        <dt>Источник</dt><dd>{a.src_ip ?? 'весь трафик'}</dd>
-        {a.details.user_agent !== undefined && <><dt>User-Agent</dt><dd>{a.details.user_agent ?? '—'}</dd></>}
-        <dt>Окно</dt><dd>{fmtRange(a.window_start, a.window_end)}</dd>
-        <dt>События</dt><dd>{fmtInt(a.events_count)}</dd>
-        <dt>Условие</dt><dd className="plain">{thresholdText(a)}</dd>
-        {peak && <><dt>Пик</dt><dd className="plain">{fmtInt(peak.count)} запросов/мин при среднем {fmtInt(Math.round(peak.mean))}, z = {String(peak.z).replace('.', ',')}</dd></>}
-      </dl>
-      {matches.length > 0 && (
-        <div className="section">
-          <div className="section-title">Совпадения</div>
-          <div className="btn-row">
-            {matches.map(([k, n]) => (
-              <span key={k} className="code code-4" style={{ fontWeight: 400 }}>{CATEGORY_NAMES[k] ?? k} · {fmtInt(n)}</span>
-            ))}
-          </div>
-        </div>
-      )}
-      {points.length > 0 && (
-        <div className="section">
-          <div className="section-title">События по интервалам</div>
-          <IncidentBars points={points} threshold={threshold} color={BAR_COLOR[a.rule_code] ?? 'var(--c2)'}
-            thresholdLabel={threshold !== undefined ? `порог ${threshold}` : undefined} />
-        </div>
-      )}
-      <div className="section">
-        <div className="section-title">
-          <span>Примеры запросов</span>
-          <Link to={`/requests${queryString(a.events_filter)}`}>
-            {a.src_ip ? `Все ${fmtInt(a.events_count)} ${plural(a.events_count, 'запрос', 'запроса', 'запросов')}` : 'Запросы за окно'} →
-          </Link>
-        </div>
-        {samples.length ? (
-          <div className="samples">
-            {samples.map((s) => {
-              const m = s.matches?.[0];
-              const text = s.decoded ?? s.uri ?? '—';
-              return (
-                <div key={s.id} className="sample" title={s.uri ?? ''}>
-                  <span className="muted">{fmtTime(s.ts, true)}</span>
-                  <span style={{ color: 'var(--text-2)' }}>{s.method ?? '—'}</span>
-                  <span style={{ overflowWrap: 'anywhere' }}><Highlight text={text} fragment={m?.fragment} /></span>
-                  <span className={`right ${codeTone(s.status_code)}`}>{s.status_code ?? '—'}</span>
+      <div className="tabs" role="group" aria-label="Разделы карточки" style={{ padding: '0 16px' }}>
+        {tabs.map((t) => (
+          <button key={t.id} type="button" aria-pressed={t.id === tab} onClick={() => setTab(t.id)}>
+            {t.label}{t.count !== undefined && <span className="count">{fmtInt(t.count)}</span>}
+          </button>
+        ))}
+      </div>
+
+      <div className="panel-scroll">
+        {tab === 'summary' && (
+          <>
+            <dl className="props">
+              <dt>Источник</dt><dd>{a.src_ip ?? 'весь трафик'}</dd>
+              {a.details.user_agent !== undefined && <><dt>User-Agent</dt><dd>{a.details.user_agent ?? '—'}</dd></>}
+              <dt>Окно</dt><dd>{fmtRange(a.window_start, a.window_end)}</dd>
+              <dt>События</dt><dd>{fmtInt(a.events_count)}</dd>
+              <dt>Условие</dt><dd className="plain">{thresholdText(a)}</dd>
+              {peak && <><dt>Пик</dt><dd className="plain">{fmtInt(peak.count)} запросов/мин при среднем {fmtInt(Math.round(peak.mean))}, z = {String(peak.z).replace('.', ',')}</dd></>}
+            </dl>
+            {matches.length > 0 && (
+              <div className="section">
+                <div className="section-title">Совпадения</div>
+                <div className="btn-row">
+                  {matches.map(([k, n]) => (
+                    <span key={k} className="code code-4" style={{ fontWeight: 400 }}>{CATEGORY_NAMES[k] ?? k} · {fmtInt(n)}</span>
+                  ))}
                 </div>
-              );
-            })}
-          </div>
-        ) : <div className="muted" style={{ fontSize: 12.5 }}>Аномалия по общему объёму трафика — отдельные запросы не выделяются.</div>}
-      </div>
-      <div className="section">
-        <div className="section-title">Что проверить</div>
-        <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 3, color: '#2F3540' }}>
-          {(CHECKS[a.rule_code] ?? []).map((c) => <li key={c}>{c}</li>)}
-        </ul>
-      </div>
-      {user?.role === 'admin' ? (
-        <Actions alert={a} onDone={() => { setVersion((v) => v + 1); onChanged(); }} />
-      ) : (
-        <div className="section muted" style={{ fontSize: 12.5 }}>Статус инцидента меняет администратор.</div>
-      )}
-      <div className="section" style={{ paddingBottom: 16 }}>
-        <div className="section-title">Журнал</div>
-        <div className="journal">
-          {a.log.map((l, i) => (
-            <div key={i} style={{ display: 'contents' }}>
-              <span className="mono muted" title={fmtDateTime(l.ts)}>{fmtTime(l.ts)}</span>
-              <span>{l.actor === 'detector' ? '' : <span className="strong">{l.actor}: </span>}{l.message}</span>
+              </div>
+            )}
+            {showChart && (
+              <div className="section">
+                <div className="section-title">События по интервалам</div>
+                <IncidentBars points={points} threshold={threshold} color={BAR_COLOR[a.rule_code] ?? 'var(--c2)'}
+                  thresholdLabel={threshold !== undefined ? `порог ${threshold}` : undefined} />
+              </div>
+            )}
+            <div className="section">
+              <div className="section-title">Что проверить</div>
+              <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 3, color: '#2F3540' }}>
+                {(CHECKS[a.rule_code] ?? []).map((c) => <li key={c}>{c}</li>)}
+              </ul>
             </div>
-          ))}
-        </div>
+          </>
+        )}
+
+        {tab === 'requests' && (
+          <div className="section">
+            <div className="section-title">
+              <span>{samples.length ? `Последние ${samples.length} из ${fmtInt(a.events_count)}` : 'Примеры запросов'}</span>
+              <Link to={`/requests${queryString(a.events_filter)}`}>
+                {a.src_ip ? `Все ${fmtInt(a.events_count)} ${plural(a.events_count, 'запрос', 'запроса', 'запросов')}` : 'Запросы за окно'} →
+              </Link>
+            </div>
+            {samples.length ? (
+              <div className="samples">
+                {samples.map((s) => {
+                  const m = s.matches?.[0];
+                  const text = s.decoded ?? s.uri ?? '—';
+                  return (
+                    <div key={s.id} className="sample" title={s.uri ?? ''}>
+                      <span className="muted">{fmtTime(s.ts, true)}</span>
+                      <span style={{ color: 'var(--text-2)' }}>{s.method ?? '—'}</span>
+                      <span style={{ overflowWrap: 'anywhere' }}><Highlight text={text} fragment={m?.fragment} /></span>
+                      <span className={`right ${codeTone(s.status_code)}`}>{s.status_code ?? '—'}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : <div className="muted" style={{ fontSize: 13.5 }}>Аномалия по общему объёму трафика — отдельные запросы не выделяются.</div>}
+          </div>
+        )}
+
+        {tab === 'handling' && (
+          <>
+            {user?.role === 'admin' ? (
+              <Actions alert={a} onDone={() => { setVersion((v) => v + 1); onChanged(); }} />
+            ) : (
+              <div className="section muted" style={{ fontSize: 13.5 }}>Статус инцидента меняет администратор.</div>
+            )}
+            <div className="section" style={{ paddingBottom: 16 }}>
+              <div className="section-title">Журнал</div>
+              <div className="journal">
+                {a.log.map((l, i) => (
+                  <div key={i} style={{ display: 'contents' }}>
+                    <span className="mono muted" title={fmtDateTime(l.ts)}>{fmtTime(l.ts)}</span>
+                    <span>{l.actor === 'detector' ? '' : <span className="strong">{l.actor}: </span>}{l.message}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </aside>
   );
@@ -262,13 +294,13 @@ export default function Alerts() {
       <div className="cols top">
         <section className="card main-col" aria-label="Список инцидентов">
           <div className="table-wrap">
-            <table className="data fixed" style={{ minWidth: 720 }}>
+            <table className="data fixed" style={{ minWidth: 600 }}>
               <colgroup>
-                <col style={{ width: 96 }} /><col style={{ width: 60 }} /><col /><col style={{ width: 120 }} />
-                <col style={{ width: 120 }} /><col style={{ width: 70 }} /><col style={{ width: 92 }} />
+                <col style={{ width: 100 }} /><col /><col style={{ width: 170 }} />
+                <col style={{ width: 84 }} /><col style={{ width: 96 }} />
               </colgroup>
               <thead>
-                <tr><th>Уровень</th><th>№</th><th>Правило</th><th>Источник</th><th>Окно</th><th className="right">События</th><th>Статус</th></tr>
+                <tr><th>Уровень</th><th>Инцидент</th><th>Источник, время</th><th className="right">События</th><th>Статус</th></tr>
               </thead>
               <tbody>
                 {items.map((a) => (
@@ -276,13 +308,14 @@ export default function Alerts() {
                     onClick={() => select(a.id)}
                     onKeyDown={(k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); select(a.id); } }}>
                     <td><Sev level={a.severity} /></td>
-                    <td className="mono" style={{ color: 'var(--text-2)' }}>#{a.id}</td>
                     <td className="wrap">
                       <div className="ellipsis" style={{ fontWeight: 500 }}>{a.rule_name}</div>
-                      <div className="ellipsis muted" style={{ fontSize: 12 }}>{a.rule_code} · {a.description}</div>
+                      <div className="ellipsis muted" style={{ fontSize: 13 }}>#{a.id} · {a.rule_code} · {a.description}</div>
                     </td>
-                    <td className="mono">{a.src_ip ?? 'весь трафик'}</td>
-                    <td className="mono" style={{ color: 'var(--text-2)' }} title={fmtRange(a.window_start, a.window_end)}>{fmtShortRange(a.window_start, a.window_end)}</td>
+                    <td className="wrap">
+                      <div className="mono ellipsis">{a.src_ip ?? 'весь трафик'}</div>
+                      <div className="mono ellipsis muted" title={fmtRange(a.window_start, a.window_end)}>{fmtShortRange(a.window_start, a.window_end)}</div>
+                    </td>
                     <td className="mono right">{fmtInt(a.events_count)}</td>
                     <td><StatusTag status={a.status} /></td>
                   </tr>

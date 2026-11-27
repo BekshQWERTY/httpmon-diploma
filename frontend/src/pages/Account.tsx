@@ -59,7 +59,7 @@ export default function Account() {
           <label className="field">Повторите новый пароль
             <input className="input" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
           </label>
-          <div className="muted" style={{ fontSize: 12 }}>От 10 символов, без логина, не из списков популярных паролей.</div>
+          <div className="muted" style={{ fontSize: 13 }}>От 10 символов, без логина, не из списков популярных паролей.</div>
           <ErrorBox error={error} />
           {done && <div className="notice" role="status">Пароль изменён. Остальные сеансы завершены.</div>}
           <div><button type="submit" className="btn btn-primary" disabled={busy}>Сменить пароль</button></div>

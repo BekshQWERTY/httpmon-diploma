@@ -57,7 +57,7 @@ export default function Login() {
           <Logo size={30} />
           <span><span className="brand-name">HTTP-монитор</span><span className="brand-sub">мониторинг HTTP-трафика на базе Zeek</span></span>
         </div>
-        <h1 style={{ fontSize: 16, fontWeight: 600 }}>{register ? 'Регистрация' : 'Вход в систему'}</h1>
+        <h1 style={{ fontSize: 18, fontWeight: 600 }}>{register ? 'Регистрация' : 'Вход в систему'}</h1>
         <form onSubmit={submit}>
           <label className="field">
             Логин
@@ -75,7 +75,7 @@ export default function Login() {
                 <input className="input" type="password" autoComplete="new-password" value={repeat}
                   onChange={(e) => setRepeat(e.target.value)} required />
               </label>
-              <div className="muted" style={{ fontSize: 12 }}>
+              <div className="muted" style={{ fontSize: 13 }}>
                 Пароль — от 10 символов и не должен содержать логин. Новый пользователь получает роль наблюдателя.
               </div>
             </>
@@ -90,7 +90,7 @@ export default function Login() {
             {register ? 'Уже есть учётная запись — войти' : 'Нет учётной записи — зарегистрироваться'}
           </button>
         ) : (
-          <div className="muted" style={{ fontSize: 12 }}>Учётные записи выдаёт администратор системы.</div>
+          <div className="muted" style={{ fontSize: 13 }}>Учётные записи выдаёт администратор системы.</div>
         )}
       </div>
     </div>

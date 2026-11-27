@@ -5,6 +5,8 @@
 # По умолчанию все порты открыты только на этом компьютере (127.0.0.1):
 # интерфейс 8088, магазин 8080, API 8800, PostgreSQL 15432.
 # Открыть интерфейс и магазин в локальную сеть — BIND_ADDR=0.0.0.0 в .env (см. README, раздел «Безопасность»).
+# Открыть интерфейс и магазин с любого устройства через туннель Cloudflare — COMPOSE_PROFILES=tunnel в .env,
+# адреса выводит scripts/tunnel_urls.sh (см. README, раздел «Доступ с любого устройства»).
 #
 # Каждый контейнер: без лишних привилегий (cap_drop: ALL, no-new-privileges), файловая система
 # только для чтения, ограниченные журналы Docker (защита диска от переполнения).
@@ -159,6 +161,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
+    environment:
+      TUNNEL_IP: ${TUNNEL_IP:-172.31.250.11}  # только от этого адреса принимается CF-Connecting-IP
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-8088}:80"
     networks:
@@ -166,6 +170,34 @@ services:
         ipv4_address: ${WEB_IP:-172.31.250.10}
     depends_on:
       api: { condition: service_healthy }
+
+  # Туннели Cloudflare (профиль tunnel): веб-интерфейс и магазин по адресам https://….trycloudflare.com,
+  # которые открываются с любого устройства. Входящие порты на компьютере не открываются: cloudflared
+  # сам подключается к Cloudflare. Адрес меняется при каждом перезапуске контейнера: scripts/tunnel_urls.sh
+  tunnel:
+    <<: *hardening
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2026.8.2}
+    profiles: [tunnel]
+    command: ["tunnel", "--url", "http://web:80"]
+    read_only: true
+    pids_limit: 64
+    mem_limit: 256m
+    networks:
+      lab:
+        ipv4_address: ${TUNNEL_IP:-172.31.250.11}
+    depends_on: [web]
+
+  # Магазин через туннель: Zeek видит эти запросы с адреса контейнера tunnel-shop
+  tunnel-shop:
+    <<: *hardening
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2026.8.2}
+    profiles: [tunnel]
+    command: ["tunnel", "--url", "http://shop:80"]
+    read_only: true
+    pids_limit: 64
+    mem_limit: 256m
+    networks: [lab]
+    depends_on: [shop]
 
 networks:
   lab:

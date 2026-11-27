@@ -4,13 +4,17 @@
 #
 #   scripts/backup_db.sh                 # копия в data/backups/
 #   KEEP=30 scripts/backup_db.sh
+#   MAX_AGE_H=24 scripts/backup_db.sh    # копия, только если последней больше 24 часов
 #
-# Ежедневная копия в 03:00 — строка для crontab -e:
-#   0 3 * * * cd "/путь/к/проекту" && scripts/backup_db.sh >> data/backups/backup.log 2>&1
+# Копия каждую ночь по расписанию: scripts/backup_cron.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 keep="${KEEP:-14}"
 mkdir -p data/backups
+if [[ -n "${MAX_AGE_H:-}" ]] &&
+   find data/backups -maxdepth 1 -name 'httpmon-*.dump' -mmin "-$((MAX_AGE_H * 60))" | grep -q .; then
+  exit 0  # свежая копия уже есть
+fi
 file="data/backups/httpmon-$(date +%Y%m%d-%H%M%S).dump"
 trap 'rm -f "$file.part"' ERR
 docker compose exec -T db pg_dump -U httpmon -d httpmon --format=custom > "$file.part"

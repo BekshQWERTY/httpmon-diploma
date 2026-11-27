@@ -7,6 +7,24 @@ import { useApi } from '../hooks';
 
 const ROLE_NAMES: Record<Role, string> = { admin: 'Администратор', viewer: 'Наблюдатель' };
 
+/** Что разрешено каждой роли. Администратору разрешено всё. */
+const PERMISSIONS: { action: string; viewer: boolean }[] = [
+  { action: 'Просмотр обзора, запросов и инцидентов', viewer: true },
+  { action: 'Просмотр правил детектора и белого списка', viewer: true },
+  { action: 'Выгрузка запросов в CSV', viewer: true },
+  { action: 'Смена своего пароля', viewer: true },
+  { action: 'Смена статуса инцидента и комментарии', viewer: false },
+  { action: 'Настройка правил и белого списка', viewer: false },
+  { action: 'Добавление пользователей и назначение ролей', viewer: false },
+  { action: 'Отключение учётных записей и сброс паролей', viewer: false },
+];
+
+function Allowed({ yes }: { yes: boolean }) {
+  return yes
+    ? <span className="perm-yes" aria-label="разрешено">✓</span>
+    : <span className="perm-no" aria-label="запрещено">—</span>;
+}
+
 function RegisterForm({ onCreated }: { onCreated: () => void }) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
@@ -89,15 +107,32 @@ export default function Users() {
       <header className="page-head">
         <div>
           <h1>Пользователи</h1>
-          <div className="page-sub">
-            Наблюдатель видит данные и инциденты; администратор также меняет статусы, правила и управляет пользователями
-          </div>
+          <div className="page-sub">Учётные записи и права доступа к системе</div>
         </div>
       </header>
-      <div className="notice">
-        Самостоятельная регистрация {config.data?.self_registration ? 'включена: новые пользователи получают роль наблюдателя' : 'выключена: учётные записи создаёт администратор'}.
-        Настройка — переменная <span className="mono">ALLOW_SELF_REGISTRATION</span> в файле <span className="mono">.env</span>.
-      </div>
+      <Card title="Роли и права доступа">
+        <div className="table-wrap">
+          <table className="data perm-table">
+            <thead>
+              <tr><th>Действие</th><th className="perm">{ROLE_NAMES.viewer}</th><th className="perm">{ROLE_NAMES.admin}</th></tr>
+            </thead>
+            <tbody>
+              {PERMISSIONS.map((row) => (
+                <tr key={row.action}>
+                  <td>{row.action}</td>
+                  <td className="perm"><Allowed yes={row.viewer} /></td>
+                  <td className="perm"><Allowed yes /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="card-foot" style={{ justifyContent: 'flex-start', color: 'var(--text-2)' }}>
+          {config.data?.self_registration
+            ? 'Регистрация на странице входа открыта: новая учётная запись получает роль «Наблюдатель».'
+            : 'Регистрация на странице входа выключена. Новых пользователей добавляет администратор в форме «Регистрация пользователя» ниже.'}
+        </div>
+      </Card>
       <ErrorBox error={error ?? users.error} />
       <Card title="Учётные записи" meta={`${users.data?.length ?? 0} всего`}>
         <div className="table-wrap">

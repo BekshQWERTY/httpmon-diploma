@@ -3,11 +3,14 @@ import { Link, useSearchParams } from 'react-router';
 import { AlertPage, download, HttpEvent, Page, Params, Summary } from '../api';
 import { IconDownload, IconSearch } from '../components/Icons';
 import { Code, Empty, ErrorBox, FilterTag, Segmented } from '../components/ui';
-import { fmtBytes, fmtDateTime, fmtInt, fmtPct, fmtRange, fmtTime, plural, STATUS_TEXT } from '../format';
+import { CODE_CLASSES, fmtBytes, fmtDateTime, fmtInt, fmtPct, fmtRange, fmtTime, plural, STATUS_TEXT } from '../format';
 import { useApi, useDebounced, useTick } from '../hooks';
 
 const PAGE_SIZE = 50;
-const CLASSES = ['', '2xx', '3xx', '4xx', '5xx'] as const;
+const CLASS_BY_ID: Record<string, { name: string; range: string }> = Object.fromEntries(
+  Object.values(CODE_CLASSES).map((c) => [c.id, c]),
+);
+const CLASSES = ['', ...Object.keys(CLASS_BY_ID)];
 type PeriodId = '15m' | '1h' | '24h' | 'all';
 const PERIODS: { id: PeriodId; label: string; ms: number | null }[] = [
   { id: '15m', label: '15 мин', ms: 15 * 60_000 },
@@ -44,7 +47,7 @@ function EventPanel({ event, onFilterIp }: { event: HttpEvent; onFilterIp: (ip: 
         <span className="mono muted">{event.uid}</span>
       </div>
       <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="mono" style={{ fontSize: 13, lineHeight: 1.5, overflowWrap: 'anywhere' }}>
+        <div className="mono" style={{ fontSize: 14, lineHeight: 1.5, overflowWrap: 'anywhere' }}>
           <span className="strong">{event.method ?? '—'}</span> {event.uri ?? '—'}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -75,7 +78,7 @@ function EventPanel({ event, onFilterIp }: { event: HttpEvent; onFilterIp: (ip: 
       <div className="section">
         <div className="section-title">Источник <span className="mono" style={{ color: 'var(--text)' }}>{event.src_ip}</span> за всё время</div>
         {src ? (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 12.5 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 13.5 }}>
             <span><span className="num strong">{fmtInt(src.total)}</span> {plural(src.total, 'запрос', 'запроса', 'запросов')}</span>
             <span>ошибки <span className={`num strong ${errShare >= 0.05 ? 'warn' : ''}`}>{fmtPct(errShare)}</span></span>
             {src.first_ts && src.last_ts && <span className="muted">{fmtRange(src.first_ts, src.last_ts)}</span>}
@@ -193,10 +196,12 @@ export default function Requests() {
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px' }}>
           <div className="chips" role="group" aria-label="Код ответа">
-            <span className="muted" style={{ fontSize: 12, marginRight: 4 }}>Код ответа</span>
+            <span className="muted" style={{ fontSize: 13, marginRight: 4 }}>Код ответа</span>
             {CLASSES.map((c) => (
-              <button key={c || 'all'} type="button" className="chip" aria-pressed={c === '' ? !status : status.toLowerCase() === c}
-                onClick={() => update({ status: c })}>{c || 'Все'}</button>
+              <button key={c || 'all'} type="button" className="chip" style={{ fontFamily: 'var(--font)' }}
+                aria-pressed={c === '' ? !status : status.toLowerCase() === c}
+                title={c ? `коды ответа ${CLASS_BY_ID[c].range}` : undefined}
+                onClick={() => update({ status: c })}>{c ? CLASS_BY_ID[c].name : 'Все'}</button>
             ))}
           </div>
           {status && !statusIsClass && <FilterTag label="код" onRemove={() => update({ status: null })}>Код: <span className="mono">{status}</span></FilterTag>}
@@ -214,7 +219,7 @@ export default function Requests() {
           <div className="table-wrap">
             <table className="data fixed" style={{ minWidth: 800 }}>
               <colgroup>
-                <col style={{ width: 34 }} /><col style={{ width: 118 }} /><col style={{ width: 150 }} /><col style={{ width: 64 }} />
+                <col style={{ width: 34 }} /><col style={{ width: 124 }} /><col style={{ width: 176 }} /><col style={{ width: 64 }} />
                 <col /><col style={{ width: 58 }} /><col style={{ width: 80 }} /><col style={{ width: 150 }} />
               </colgroup>
               <thead>

@@ -106,7 +106,7 @@ def test_r6_share_of_5xx(session):
     run_once(session)
     [alert] = alerts(session, "R6")
     assert alert.src_ip is None and alert.events_count == 10
-    assert "Доля ответов 5xx до 33%" in alert.description
+    assert "Доля ошибок сервера (коды 500–599) до 33%" in alert.description
 
 
 def test_r7_spike_against_baseline(session):

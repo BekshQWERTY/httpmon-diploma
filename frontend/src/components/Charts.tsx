@@ -1,6 +1,6 @@
 /** Графики на обычной разметке: столбцы по времени и столбцы инцидента. */
 import { Link } from 'react-router';
-import { fmtDate, fmtHM, fmtInt, fmtTime } from '../format';
+import { CODE_CLASSES, fmtDate, fmtHM, fmtInt, fmtTime } from '../format';
 
 export interface Bar {
   t: number;
@@ -32,11 +32,11 @@ export function niceScale(max: number): { top: number; ticks: number[] } {
 }
 
 const SEGMENTS: { key: keyof Omit<Bar, 't'>; color: string; label: string }[] = [
-  { key: 'c5', color: 'var(--c5)', label: '5xx' },
-  { key: 'c4', color: 'var(--c4)', label: '4xx' },
+  { key: 'c5', color: 'var(--c5)', label: CODE_CLASSES.c5.name },
+  { key: 'c4', color: 'var(--c4)', label: CODE_CLASSES.c4.name },
   { key: 'other', color: 'var(--c-other)', label: 'без ответа' },
-  { key: 'c3', color: 'var(--c3)', label: '3xx' },
-  { key: 'c2', color: 'var(--c2)', label: '2xx' },
+  { key: 'c3', color: 'var(--c3)', label: CODE_CLASSES.c3.name },
+  { key: 'c2', color: 'var(--c2)', label: CODE_CLASSES.c2.name },
 ];
 
 const BAND_STYLE: Record<string, { fill: string; line: string; bg: string; fg: string }> = {
@@ -86,7 +86,8 @@ export function TrafficChart({ bars, stepMs, bands }: { bars: Bar[]; stepMs: num
       <div className="chart-bars" style={{ top: plotTop, height: plotHeight }}>
         {bars.map((b) => {
           const sum = total(b);
-          const title = `${multiDay ? fmtDate(b.t) + ' ' : ''}${fmtTime(b.t)} — всего ${fmtInt(sum)} · 2xx ${b.c2} · 3xx ${b.c3} · 4xx ${b.c4} · 5xx ${b.c5}${b.other ? ` · без ответа ${b.other}` : ''}`;
+          const parts = (['c2', 'c3', 'c4', 'c5'] as const).map((k) => `${CODE_CLASSES[k].name.toLowerCase()} ${fmtInt(b[k])}`);
+          const title = `${multiDay ? fmtDate(b.t) + ' ' : ''}${fmtTime(b.t)} — всего ${fmtInt(sum)}: ${parts.join(' · ')}${b.other ? ` · без ответа ${b.other}` : ''}`;
           return (
             <div key={b.t} className="chart-bar" title={title}>
               {SEGMENTS.map((s) => (b[s.key] > 0 ? <div key={s.key} style={{ height: `${(b[s.key] / top) * 100}%`, background: s.color }} /> : null))}
@@ -104,16 +105,11 @@ export function TrafficChart({ bars, stepMs, bands }: { bars: Bar[]; stepMs: num
 }
 
 export function Legend({ totals }: { totals: Record<'c2' | 'c3' | 'c4' | 'c5', number> }) {
-  const items = [
-    { label: '2xx', color: 'var(--c2)', n: totals.c2 },
-    { label: '3xx', color: 'var(--c3)', n: totals.c3 },
-    { label: '4xx', color: 'var(--c4)', n: totals.c4 },
-    { label: '5xx', color: 'var(--c5)', n: totals.c5 },
-  ];
+  const items = (['c2', 'c3', 'c4', 'c5'] as const).map((k) => ({ ...CODE_CLASSES[k], color: `var(--${k})`, n: totals[k] }));
   return (
     <div className="legend">
       {items.map((i) => (
-        <span key={i.label}><i style={{ background: i.color }} />{i.label}<span className="mono muted">{fmtInt(i.n)}</span></span>
+        <span key={i.id} title={`коды ответа ${i.range}`}><i style={{ background: i.color }} />{i.name}<span className="mono muted">{fmtInt(i.n)}</span></span>
       ))}
       <span><i style={{ background: 'var(--err-bg)', border: '1px dashed var(--sev-high)' }} />окно инцидента</span>
     </div>
@@ -143,13 +139,13 @@ export function IncidentBars({ points, threshold, color, thresholdLabel }: {
           {points.map((p) => (
             <div key={p.t} title={`${fmtTime(p.t)} — ${fmtInt(p.v)}`}
               style={{ flex: '1 1 0', minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 2 }}>
-              <span className="mono muted" style={{ fontSize: 10.5 }}>{p.v > 0 ? fmtInt(p.v) : ''}</span>
+              <span className="mono muted" style={{ fontSize: 11.5 }}>{p.v > 0 ? fmtInt(p.v) : ''}</span>
               <div style={{ width: '100%', height: `${(p.v / max) * 100}%`, background: color, borderRadius: '1px 1px 0 0' }} />
             </div>
           ))}
         </div>
       </div>
-      <div className="mono muted" style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 11 }}>
+      <div className="mono muted" style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 12 }}>
         <span>{fmtTime(points[0].t)}</span><span>{fmtTime(points[points.length - 1].t)}</span>
       </div>
     </div>

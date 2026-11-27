@@ -297,8 +297,8 @@ def describe(rule: str, d: dict[str, Any]) -> str:
     per = list(d.get("per_bucket", {}).values())
     if rule == "R6" and per:
         worst = max(per, key=lambda x: x["share"])
-        return (f"Доля ответов 5xx до {worst['share']:.0%}: {worst['errors']} из {worst['total']} "
-                f"за {p.get('window_seconds')} с (порог {p.get('min_share', 0):.0%}). Всего ошибок 5xx: {total}.")
+        return (f"Доля ошибок сервера (коды 500–599) до {worst['share']:.0%}: {worst['errors']} из {worst['total']} "
+                f"за {p.get('window_seconds')} с (порог {p.get('min_share', 0):.0%}). Всего ошибок сервера: {total}.")
     if rule == "R7" and per:
         worst = max(per, key=lambda x: x["z"])
         return (f"Пик: {worst['count']} запросов в минуту при среднем {worst['mean']:.0f}; "

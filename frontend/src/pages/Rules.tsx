@@ -13,7 +13,7 @@ const PARAM_LABELS: Record<string, string> = {
   scanners: 'Сканеры: подстроки User-Agent',
   clients: 'Консольные клиенты: начало User-Agent',
   flag_empty: 'Отмечать пустой User-Agent',
-  min_share: 'Мин. доля 5xx (0–1)',
+  min_share: 'Порог доли ошибок, %',
   min_requests: 'Мин. число запросов',
   z_threshold: 'Порог z-оценки',
   baseline_minutes: 'Базовый период, мин',
@@ -22,10 +22,35 @@ const PARAM_LABELS: Record<string, string> = {
 
 type Draft = { enabled: boolean; severity: Severity; params: Record<string, string | boolean | string[]> };
 
+/** Доли (0–1) в форме показываются в процентах: 0.2 → 20. */
+const PERCENT_PARAMS = new Set(['min_share']);
+const toPercent = (v: unknown) => String(Math.round(Number(v) * 10000) / 100);
+
+/** Условие срабатывания правила обычными словами — по значениям, которые сейчас в форме. */
+function triggerText(rule: Rule, p: Draft['params']): string | null {
+  const v = (k: string) => String(p[k] ?? '').trim() || '?';
+  switch (rule.code) {
+    case 'R1': return `с одного IP-адреса пришло ${v('threshold')} и более запросов за ${v('window_seconds')} с`;
+    case 'R2': return `один IP-адрес получил ${v('threshold')} и более ответов 404 за ${v('window_seconds')} с`;
+    case 'R3': return `один IP-адрес получил ${v('threshold')} и более ответов с кодами ${v('statuses')} за ${v('window_seconds')} с`;
+    case 'R4': {
+      const selected = (p.categories as string[] | undefined)?.length ?? 0;
+      const total = (rule.defaults.categories as string[] | undefined)?.length ?? selected;
+      return selected ? `в URI запроса найдена сигнатура атаки из отмеченных категорий (отмечено ${selected} из ${total})` : null;
+    }
+    case 'R5': return `User-Agent запроса содержит название сканера из списка или начинается с имени консольного клиента${p.flag_empty ? ', либо User-Agent пустой' : ''}`;
+    case 'R6': return `за ${v('window_seconds')} с пришло не меньше ${v('min_requests')} запросов и ошибки сервера (коды 500–599) составили ${v('min_share')} % и больше`;
+    case 'R7': return `z-оценка числа запросов за минуту — ${v('z_threshold')} и выше относительно среднего за последние ${v('baseline_minutes')} мин. `
+      + `Учитываются минуты, в которых не меньше ${v('min_requests')} запросов, после ${v('min_baseline_minutes')} мин накопленной истории`;
+    default: return null;
+  }
+}
+
 function toDraft(rule: Rule): Draft {
   const params: Draft['params'] = {};
   for (const [k, v] of Object.entries(rule.params)) {
     if (typeof v === 'boolean') params[k] = v;
+    else if (PERCENT_PARAMS.has(k)) params[k] = toPercent(v);
     else if (k === 'categories') params[k] = v as string[];
     else if (Array.isArray(v)) params[k] = v.join(', ');
     else params[k] = String(v);
@@ -41,12 +66,15 @@ function fromDraft(rule: Rule, draft: Draft): Record<string, unknown> {
     else if (Array.isArray(def)) {
       const items = String(v).split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
       out[k] = typeof def[0] === 'number' ? items.map(Number) : items;
-    } else out[k] = Number(String(v).replace(',', '.'));
+    } else {
+      const n = Number(String(v).replace(',', '.'));
+      out[k] = PERCENT_PARAMS.has(k) ? n / 100 : n;
+    }
   }
   return out;
 }
 
-function RuleCard({ rule, canEdit, onSaved }: { rule: Rule; canEdit: boolean; onSaved: (r: Rule) => void }) {
+function RuleCard({ rule, canEdit, wide, onSaved }: { rule: Rule; canEdit: boolean; wide: boolean; onSaved: (r: Rule) => void }) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(rule));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,10 +96,11 @@ function RuleCard({ rule, canEdit, onSaved }: { rule: Rule; canEdit: boolean; on
     }
   }
 
+  const trigger = triggerText(rule, draft.params);
   const setParam = (k: string, v: string | boolean | string[]) => setDraft({ ...draft, params: { ...draft.params, [k]: v } });
 
   return (
-    <section className="card" aria-label={`Правило ${rule.code}`} style={{ opacity: draft.enabled ? 1 : 0.75 }}>
+    <section className={`card rule-card${wide ? ' rule-card-last' : ''}`} aria-label={`Правило ${rule.code}`} style={{ opacity: draft.enabled ? 1 : 0.75 }}>
       <div className="card-head">
         <h2><span className="mono muted" style={{ marginRight: 8 }}>{rule.code}</span>{rule.name}</h2>
         <div className="btn-row">
@@ -79,7 +108,7 @@ function RuleCard({ rule, canEdit, onSaved }: { rule: Rule; canEdit: boolean; on
             <input type="checkbox" checked={draft.enabled} disabled={!canEdit} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} />
             Включено
           </label>
-          <select className="select" style={{ width: 120, height: 30 }} value={draft.severity} disabled={!canEdit}
+          <select className="select" style={{ width: 110, height: 30 }} value={draft.severity} disabled={!canEdit}
             aria-label="Уровень" onChange={(e) => setDraft({ ...draft, severity: e.target.value as Severity })}>
             {(['high', 'medium', 'low'] as const).map((s) => <option key={s} value={s}>{SEVERITY_NAMES[s]}</option>)}
           </select>
@@ -91,7 +120,8 @@ function RuleCard({ rule, canEdit, onSaved }: { rule: Rule; canEdit: boolean; on
           {Object.entries(rule.defaults).map(([k, def]) => {
             const v = draft.params[k];
             const changed = JSON.stringify(rule.params[k]) !== JSON.stringify(def);
-            const hint = changed ? `по умолчанию: ${Array.isArray(def) ? def.join(', ') : String(def)}` : null;
+            const shown = PERCENT_PARAMS.has(k) ? toPercent(def) : Array.isArray(def) ? def.join(', ') : String(def);
+            const hint = changed ? `по умолчанию: ${shown}` : null;
             if (typeof def === 'boolean') {
               return (
                 <label key={k} className="check" style={{ flex: '1 1 100%' }}>
@@ -122,6 +152,15 @@ function RuleCard({ rule, canEdit, onSaved }: { rule: Rule; canEdit: boolean; on
                 </fieldset>
               );
             }
+            if (Array.isArray(def) && typeof def[0] === 'number') {
+              return (
+                <label key={k} className="field" style={{ flex: '1 1 150px' }}>
+                  {PARAM_LABELS[k] ?? k}
+                  <input className="input mono" value={String(v)} disabled={!canEdit} onChange={(e) => setParam(k, e.target.value)} />
+                  {hint && <span className="faint">{hint}</span>}
+                </label>
+              );
+            }
             if (Array.isArray(def)) {
               return (
                 <label key={k} className="field" style={{ flex: '1 1 100%' }}>
@@ -139,16 +178,20 @@ function RuleCard({ rule, canEdit, onSaved }: { rule: Rule; canEdit: boolean; on
             );
           })}
         </div>
+        {trigger && <div className="rule-trigger">Инцидент создаётся, если {trigger}.</div>}
         <ErrorBox error={error} />
-        {canEdit && (
+      </div>
+      {canEdit && (
+        <div className="card-foot">
           <div className="btn-row">
             <button type="button" className="btn btn-primary" disabled={!dirty || busy}
               onClick={() => save({ enabled: draft.enabled, severity: draft.severity, params: fromDraft(rule, draft) })}>Сохранить</button>
             {dirty && <button type="button" className="btn" disabled={busy} onClick={() => setDraft(toDraft(rule))}>Отменить</button>}
             {!isDefault && !dirty && <button type="button" className="btn" disabled={busy} onClick={() => save({ reset: true })}>Вернуть по умолчанию</button>}
           </div>
-        )}
-      </div>
+          {dirty && <span>есть несохранённые изменения</span>}
+        </div>
+      )}
     </section>
   );
 }
@@ -183,7 +226,7 @@ function Whitelist({ canEdit }: { canEdit: boolean }) {
   }
 
   return (
-    <Card title="Белый список" meta="правила R1–R5 не создают инцидентов для этих адресов">
+    <Card className="whitelist" title="Белый список" meta="правила R1–R5 не создают инцидентов для этих адресов">
       <div className="table-wrap">
         <table className="data" style={{ minWidth: 520 }}>
           <thead><tr><th>Адрес или подсеть</th><th>Комментарий</th><th>Добавил</th><th>Когда</th>{canEdit && <th />}</tr></thead>
@@ -234,13 +277,13 @@ export default function Rules() {
       </header>
       <ErrorBox error={rules.error} />
       {!canEdit && <div className="notice">Настройки доступны только для просмотра. Изменять правила может администратор.</div>}
-      <div className="cols top">
-        {items.map((r) => (
-          <RuleCard key={r.code} rule={r} canEdit={canEdit}
+      <div className="rules-grid">
+        {items.map((r, i) => (
+          <RuleCard key={r.code} rule={r} canEdit={canEdit} wide={i === items.length - 1 && items.length % 2 === 1}
             onSaved={(saved) => setItems((list) => list.map((x) => (x.code === saved.code ? saved : x)))} />
         ))}
+        <Whitelist canEdit={canEdit} />
       </div>
-      <Whitelist canEdit={canEdit} />
     </>
   );
 }

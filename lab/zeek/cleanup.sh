@@ -1,9 +1,13 @@
 #!/bin/sh
 # Вызывается Zeek после ротации журнала: $1 — переименованный файл, $2 — имя журнала (http, conn…).
-# Системе нужен только http.log. Его ротированные копии хранятся 48 часов: этого хватает,
-# чтобы загрузчик дочитал их после перезапуска или сбоя, а диск не заполнялся.
+# Ничего не удаляет. Ротированные копии http.log лежат рядом с текущим журналом 48 часов:
+# за это время загрузчик дочитывает их после перезапуска или сбоя. Затем копия сжимается gzip
+# (примерно в 8 раз) и переносится в archive/, где хранится всегда. Туда же попадают старые журналы
+# других типов (conn, dns, files…), оставшиеся от прежних настроек.
 cd /zeek-logs || exit 0
-[ "$2" = "http" ] || rm -f -- "$1"
-find /zeek-logs -maxdepth 1 -type f -name 'http.*.log' -mmin +2880 -delete
-find /zeek-logs -maxdepth 1 -type f ! -name 'http*.log' -name '*.log' -mmin +60 -delete
+mkdir -p archive
+find /zeek-logs -maxdepth 1 -type f -name '*.log' ! -name 'http.log' -mmin +2880 |
+while read -r f; do
+	gzip -9 -- "$f" && mv -- "$f.gz" archive/
+done
 exit 0

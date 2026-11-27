@@ -17,7 +17,7 @@ function SensorStatus({ tick }: { tick: number }) {
         <span className="dot" style={{ background: fresh ? 'var(--ok)' : 'var(--sev-low)' }} />
         <span className="mono">{event?.sensor ?? 'сенсор'}</span>
       </div>
-      <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+      <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
         {last.error ? 'нет связи с API' : event ? `${fresh ? 'Принимает данные' : 'Нет новых событий'} · ${fmtAgo(event.ts)}` : 'Событий пока нет'}
       </div>
     </div>
@@ -50,10 +50,11 @@ export default function Layout() {
         <div className="sidebar-foot">
           <SensorStatus tick={tick} />
           <div className="user-row">
-            <NavLink to="/account" className="ellipsis" style={{ color: 'var(--text-2)' }} title="Учётная запись и смена пароля">
-              {user?.login} · {user?.role === 'admin' ? 'администратор' : 'наблюдатель'}
+            <NavLink to="/account" className="user-link" title="Учётная запись и смена пароля">
+              <span className="mono ellipsis">{user?.login}</span>
+              <span className="muted">{user?.role === 'admin' ? 'администратор' : 'наблюдатель'}</span>
             </NavLink>
-            <button type="button" className="btn-link" style={{ color: 'var(--text-3)', fontSize: 12 }} onClick={logout}>Выйти</button>
+            <button type="button" className="btn-link" style={{ color: 'var(--text-3)', fontSize: 13 }} onClick={logout}>Выйти</button>
           </div>
         </div>
       </nav>

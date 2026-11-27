@@ -9,6 +9,10 @@
 			write 60s
 			idle 2m
 		}
+		# Туннель Cloudflare (сервис tunnel) передаёт адрес посетителя в заголовке CF-Connecting-IP.
+		# Заголовку верим только от контейнера туннеля; у остальных клиентов адрес — адрес подключения.
+		trusted_proxies static {$TUNNEL_IP:172.31.250.11}
+		client_ip_headers CF-Connecting-IP
 	}
 }
 
@@ -32,8 +36,11 @@
 		request_body {
 			max_size 64KB
 		}
-		# X-Forwarded-For от клиента Caddy не доверяет и выставляет заново — подделать адрес нельзя
-		reverse_proxy api:8000
+		# В API уходит один адрес клиента: X-Forwarded-For от клиента отбрасывается и выставляется заново,
+		# поэтому подделать адрес нельзя
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	handle {

@@ -93,7 +93,7 @@ export default function Overview() {
         <div className="toolbar">
           <Segmented label="Период" value={period.id} options={PERIODS}
             onChange={(id) => setSp(id === '1h' ? {} : { period: id }, { replace: true })} />
-          <span className="muted" style={{ fontSize: 12 }}>Обновлено {fmtTime(now)}</span>
+          <span className="muted" style={{ fontSize: 13 }}>Обновлено {fmtTime(now)}</span>
           <button type="button" className="btn btn-icon" aria-label="Обновить" onClick={reloadAll}><IconRefresh /></button>
         </div>
       </header>
@@ -112,14 +112,14 @@ export default function Overview() {
           <div className="kpi-note">с открытыми инцидентами: {openBySource.size}</div>
         </div>
         <div className="kpi">
-          <div className="kpi-label">Ошибки 4xx</div>
+          <div className="kpi-label">Ошибки клиента <span className="faint">· коды 400–499</span></div>
           <div className={`kpi-value ${s && s.share_4xx > 0.05 ? 'warn' : ''}`}>{s ? fmtPct(s.share_4xx) : '—'}</div>
           <div className={`kpi-note ${s && s.share_4xx > 0.05 ? 'warn' : ''}`}>
             {fmtInt(s?.errors_4xx ?? 0)} {plural(s?.errors_4xx ?? 0, 'ответ', 'ответа', 'ответов')}{s && s.share_4xx > 0.05 ? ' · выше 5 %' : ''}
           </div>
         </div>
         <div className="kpi">
-          <div className="kpi-label">Ошибки 5xx</div>
+          <div className="kpi-label">Ошибки сервера <span className="faint">· коды 500–599</span></div>
           <div className={`kpi-value ${s && s.share_5xx > 0.01 ? 'bad' : ''}`}>{s ? fmtPct(s.share_5xx) : '—'}</div>
           <div className={`kpi-note ${s && s.share_5xx > 0.01 ? 'bad' : ''}`}>
             {fmtInt(s?.errors_5xx ?? 0)} {plural(s?.errors_5xx ?? 0, 'ответ', 'ответа', 'ответов')}{s && s.share_5xx > 0.01 ? ' · выше 1 %' : ''}
@@ -150,13 +150,13 @@ export default function Overview() {
                   <div key={String(c.status_code)} style={{ display: 'grid', gridTemplateColumns: '44px minmax(0,1fr) 56px 52px', alignItems: 'center', gap: 12, padding: '5px 16px' }}>
                     <span className={`code ${c.status_code ? `code-${cls}` : 'code-none'}`} style={{ justifySelf: 'start' }}>{c.status_code ?? '—'}</span>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                      <span className="ellipsis" style={{ fontSize: 12, color: 'var(--text-2)' }}>
+                      <span className="ellipsis" style={{ fontSize: 13, color: 'var(--text-2)' }}>
                         {c.status_code ? STATUS_TEXT[c.status_code] ?? 'Код ответа' : 'Нет ответа'}
                       </span>
                       <div className="track"><span style={{ width: `${Math.max(0.6, (c.count / maxCode) * 100)}%`, background: CODE_COLORS[cls] ?? 'var(--c-other)' }} /></div>
                     </div>
                     <span className="mono right">{fmtInt(c.count)}</span>
-                    <span className="muted num right" style={{ fontSize: 12 }}>{s?.total ? fmtPct(c.count / s.total) : '—'}</span>
+                    <span className="muted num right" style={{ fontSize: 13 }}>{s?.total ? fmtPct(c.count / s.total) : '—'}</span>
                   </div>
                 );
               })}
@@ -227,7 +227,7 @@ export default function Overview() {
                   <span className="mono muted">#{a.id}</span>
                   <span className="ellipsis" style={{ fontWeight: 500 }}>{a.rule_name}</span>
                 </span>
-                <span className="muted" style={{ fontSize: 12 }}>
+                <span className="muted" style={{ fontSize: 13 }}>
                   <span className="mono">{a.src_ip ?? 'весь трафик'}</span> · {fmtShortRange(a.window_start, a.window_end)} · {fmtInt(a.events_count)} {plural(a.events_count, 'событие', 'события', 'событий')}
                 </span>
               </span>

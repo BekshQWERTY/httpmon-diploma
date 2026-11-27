@@ -80,6 +80,14 @@ export function codeClass(code: number | null | undefined): string {
   return `code code-${Math.floor(code / 100)}`;
 }
 
+/** Классы кодов ответа HTTP: так их показывает интерфейс (в API класс передаётся как 2xx…5xx). */
+export const CODE_CLASSES = {
+  c2: { id: '2xx', name: 'Успешные', range: '200–299' },
+  c3: { id: '3xx', name: 'Перенаправления', range: '300–399' },
+  c4: { id: '4xx', name: 'Ошибки клиента', range: '400–499' },
+  c5: { id: '5xx', name: 'Ошибки сервера', range: '500–599' },
+} as const;
+
 export const SEVERITY_NAMES: Record<string, string> = { high: 'Высокий', medium: 'Средний', low: 'Низкий' };
 export const SEVERITY_RANK: Record<string, number> = { low: 0, medium: 1, high: 2 };
 export const STATUS_NAMES: Record<string, string> = {
