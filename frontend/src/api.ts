@@ -154,6 +154,13 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Демо-версия без сервера (статический сайт): ответы API считает src/demo.ts по выгрузке базы
+ * public/demo/data.json. Включается сборкой с VITE_DEMO=1 или само на адресе *.onrender.com,
+ * где сервера у интерфейса нет. Код демо-версии загружается только в этом режиме.
+ */
+export const DEMO = import.meta.env.VITE_DEMO === '1' || window.location.hostname.endsWith('.onrender.com');
+
 const TOKEN_KEY = 'httpmon.token';
 
 export function getToken(): string | null {
@@ -202,11 +209,13 @@ async function request(path: string, opts: { method?: string; params?: Params; b
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   let res: Response;
   try {
-    res = await fetch(`/api${path}${queryString(opts.params)}`, {
-      method: opts.method ?? 'GET',
-      headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    });
+    res = DEMO
+      ? await (await import('./demo')).demoFetch(opts.method ?? 'GET', path, opts.params, opts.body, token)
+      : await fetch(`/api${path}${queryString(opts.params)}`, {
+        method: opts.method ?? 'GET',
+        headers,
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      });
   } catch {
     throw new ApiError(0, 'нет связи с сервером');
   }

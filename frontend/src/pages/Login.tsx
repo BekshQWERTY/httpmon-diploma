@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
-import { api } from '../api';
+import { api, DEMO } from '../api';
 import { useAuth } from '../auth';
 import { Logo } from '../components/Icons';
 import { ErrorBox } from '../components/ui';
@@ -58,6 +58,11 @@ export default function Login() {
           <span><span className="brand-name">HTTP-монитор</span><span className="brand-sub">мониторинг HTTP-трафика на базе Zeek</span></span>
         </div>
         <h1 style={{ fontSize: 18, fontWeight: 600 }}>{register ? 'Регистрация' : 'Вход в систему'}</h1>
+        {DEMO && (
+          <div className="notice" role="note">
+            Демо-версия без сервера: логин <span className="mono">admin</span>, пароль любой.
+          </div>
+        )}
         <form onSubmit={submit}>
           <label className="field">
             Логин

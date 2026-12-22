@@ -1,7 +1,8 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
-import { AlertPage, HttpEvent, Page } from '../api';
+import { AlertPage, DEMO, HttpEvent, Page } from '../api';
 import { useAuth } from '../auth';
-import { fmtAgo } from '../format';
+import { fmtAgo, fmtDate } from '../format';
 import { useApi, useTick } from '../hooks';
 import { IconAlert, IconOverview, IconRequests, IconRules, IconUsers, Logo } from './Icons';
 
@@ -20,6 +21,20 @@ function SensorStatus({ tick }: { tick: number }) {
       <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
         {last.error ? 'нет связи с API' : event ? `${fresh ? 'Принимает данные' : 'Нет новых событий'} · ${fmtAgo(event.ts)}` : 'Событий пока нет'}
       </div>
+    </div>
+  );
+}
+
+/** Плашка демо-версии: зритель должен понимать, что данные записаны заранее, а не идут с сенсора. */
+function DemoNotice() {
+  const [recorded, setRecorded] = useState<string | null>(null);
+  useEffect(() => {
+    import('../demo').then((d) => d.demoRecordedAt()).then(setRecorded).catch(() => undefined);
+  }, []);
+  return (
+    <div className="notice" role="note">
+      <b>Демо-версия без сервера.</b> Показаны данные стенда, записанные{recorded ? ` ${fmtDate(recorded)}` : ' заранее'};
+      время сдвинуто так, что последний запрос пришёлся на текущую минуту. Изменения действуют до перезагрузки страницы.
     </div>
   );
 }
@@ -59,6 +74,7 @@ export default function Layout() {
         </div>
       </nav>
       <main className="main">
+        {DEMO && <DemoNotice />}
         <Outlet />
       </main>
     </div>
